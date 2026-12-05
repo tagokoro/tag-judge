@@ -35,8 +35,14 @@ def read_secret(client, secret_arn, sleep=time.sleep):
 
 
 def environment_text(service, secret):
-    if service not in ("api", "worker"):
+    if service not in ("api", "worker", "cloudflared"):
         raise SetupError("Unknown service")
+    if service == "cloudflared":
+        # The tunnel token lives in the API secret; cloudflared reads TUNNEL_TOKEN.
+        token = secret.get("CLOUDFLARE_TUNNEL_TOKEN")
+        if not isinstance(token, str) or not token.strip():
+            raise SetupError("Secret is missing the Cloudflare tunnel token")
+        return format_environment({"TUNNEL_TOKEN": token})
     database_key = "DATABASE_URL" if service == "api" else "JUDGE_DATABASE_URL"
     if not isinstance(secret.get(database_key), str) or not secret[database_key].strip():
         raise SetupError("Secret is missing the service database URL")
@@ -53,6 +59,10 @@ def environment_text(service, secret):
         for key in (*oauth_keys, "AUTH_SUCCESS_REDIRECT_URL"):
             if key in secret:
                 values[key] = secret[key]
+    return format_environment(values)
+
+
+def format_environment(values):
     lines = []
     for key, value in values.items():
         if not isinstance(value, str) or any(ord(c) < 32 or ord(c) > 126 for c in value):
@@ -83,7 +93,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--region", required=True)
     parser.add_argument("--secret-arn", required=True)
-    parser.add_argument("--service", choices=("api", "worker"), required=True)
+    parser.add_argument("--service", choices=("api", "worker", "cloudflared"), required=True)
     args = parser.parse_args()
     try:
         import boto3

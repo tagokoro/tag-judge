@@ -243,7 +243,7 @@ flowchart TD
     Timeout -->|Yes| Pending[status: pending と<br/>submission_id を返す]
 ```
 
-- 待機の上限は、サーバーの `WRITE_TIMEOUT` とALBのidle timeoutより短くする。
+- 待機の上限は、サーバーの `WRITE_TIMEOUT` とCloudflareのプロキシタイムアウトより短くする。
 - クライアントが切断したら（`ctx.Done()`）待機をやめる。提出自体はOutbox経由で判定まで進む。
 
 ## 今後の予定

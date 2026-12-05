@@ -44,6 +44,16 @@ class ServiceEnvironmentTests(unittest.TestCase):
         self.assertIn('GOOGLE_OAUTH_CLIENT_SECRET="quote\\"slash\\\\dollar$"\n',
                       environment_text("api", secret))
 
+    def test_cloudflared_exports_only_the_tunnel_token(self):
+        secret = {"DATABASE_URL": "url", "CLOUDFLARE_TUNNEL_TOKEN": "eyJhIjoiYiJ9"}
+        self.assertEqual(environment_text("cloudflared", secret), 'TUNNEL_TOKEN="eyJhIjoiYiJ9"\n')
+        self.assertNotIn("TUNNEL_TOKEN", environment_text("api", secret))
+
+    def test_cloudflared_rejects_missing_or_unsafe_token(self):
+        for token in (None, "", " ", 123, "token\nPATH=/bad"):
+            with self.subTest(token=token), self.assertRaises(SetupError):
+                environment_text("cloudflared", {"CLOUDFLARE_TUNNEL_TOKEN": token})
+
     def test_reads_json_and_retries_access_denied_without_leaking_secrets(self):
         denied = Exception("sensitive error")
         denied.response = {"Error": {"Code": "AccessDeniedException"}}
