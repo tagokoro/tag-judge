@@ -266,6 +266,22 @@ The worker instance installs build dependencies from apt and builds `ioi/isolate
 
 The EC2 instance is intended to be accessed through AWS Systems Manager Session Manager, not SSH.
 
+### On-demand worker
+
+The worker instance is stopped while there is nothing to judge. The worker
+exits after `worker_idle_shutdown_seconds` (default 600) without a job, and
+systemd then powers the instance off, which stops it. The API starts it again:
+right after it queues a job, and every 15 seconds while the queue still holds
+jobs (this catches a job queued while the worker was shutting down). A stopped
+instance pays only for its EBS volume.
+
+A start from stopped takes about 30-60 seconds before judging begins; setup
+runs only on the first boot, so later starts do not rebuild anything. The API
+finds the worker by its `Name` tag (`tag-judge-dev-worker`) and may start only
+an instance with that tag. To keep the worker running, for example while
+debugging over Session Manager, run `sudo systemctl stop judge-worker` (a
+manual stop does not power off) or start it with `aws ec2 start-instances`.
+
 ## Deploy
 
 ### Worker recreation prerequisites
@@ -307,7 +323,9 @@ terraform apply
 
 ## Verify
 
-After `terraform apply`, open a Session Manager shell:
+After `terraform apply`, open a Session Manager shell. If the worker has already
+stopped itself, start it first with
+`aws ec2 start-instances --instance-ids "$(terraform output -raw judge_worker_instance_id)"`.
 
 ```sh
 aws ssm start-session --target "$(terraform output -raw judge_worker_instance_id)"

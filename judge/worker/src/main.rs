@@ -4,11 +4,12 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use judge_worker::{
     heartbeat::spawn_visibility_heartbeat,
+    idle::{idle_limit_from_env, idle_limit_reached},
     orchestrator::{JobOutcome, handle_job},
     result_sink::{PostgresResultSink, PostgresResultSinkConfig},
     sqs::{SqsQueue, SqsQueueConfig},
@@ -27,9 +28,15 @@ async fn run_forever() -> Result<(), String> {
     let queue = SqsQueue::connect(SqsQueueConfig::from_env()).await?;
     let storage = S3Storage::connect(S3StorageConfig::from_env()).await?;
     let result_sink = PostgresResultSink::connect(PostgresResultSinkConfig::from_env()?).await?;
+    let idle_limit = idle_limit_from_env()?;
+    let mut last_activity = Instant::now();
 
     loop {
         let Some(received) = queue.receive_job().await? else {
+            if idle_limit_reached(idle_limit, last_activity.elapsed()) {
+                println!("no judge jobs for {:?}; exiting", last_activity.elapsed());
+                return Ok(());
+            }
             continue;
         };
         // Keep the lease alive while a judge run exceeds the queue's default
@@ -61,5 +68,6 @@ async fn run_forever() -> Result<(), String> {
             }
         }
         queue.delete_message(&received.receipt_handle).await?;
+        last_activity = Instant::now();
     }
 }

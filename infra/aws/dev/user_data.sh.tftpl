@@ -88,7 +88,7 @@ cd /opt/tag-judge/judge/worker
 export CARGO_BUILD_JOBS=1
 cargo build --release --jobs 1
 
-cat >/etc/systemd/system/judge-worker.service <<EOF
+cat >/etc/systemd/system/judge-worker.service <<'EOF'
 [Unit]
 Description=tag-judge worker
 After=network-online.target
@@ -99,14 +99,19 @@ Type=simple
 User=root
 WorkingDirectory=/opt/tag-judge/judge/worker
 ExecStart=/opt/tag-judge/judge/worker/target/release/judge-worker
-Restart=always
+Restart=on-failure
 RestartSec=5
 Environment=AWS_DEFAULT_REGION=${aws_region}
 Environment=JUDGE_SUBMISSIONS_QUEUE_NAME=${queue_name}
 Environment=JUDGE_STORAGE_BUCKET=${bucket_name}
+Environment=JUDGE_IDLE_SHUTDOWN_SECONDS=${idle_seconds}
 EnvironmentFile=/etc/tag-judge/worker.env
 StandardOutput=append:/var/log/tag-judge/worker.log
 StandardError=append:/var/log/tag-judge/worker.log
+# The worker exits with status 0 only after JUDGE_IDLE_SHUTDOWN_SECONDS
+# without a job. Powering off then stops the instance until the API starts it
+# again; a manual systemctl stop or a crash does not.
+ExecStopPost=/bin/sh -c 'if [ "$$EXIT_CODE" = exited ] && [ "$$EXIT_STATUS" = 0 ]; then systemctl poweroff; fi'
 [Install]
 WantedBy=multi-user.target
 EOF
