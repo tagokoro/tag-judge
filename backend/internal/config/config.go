@@ -28,6 +28,7 @@ type Config struct {
 	AWSEndpointURL                  string
 	JudgeStorageBucket              string
 	JudgeSubmissionsQueue           string
+	JudgeWorkerInstanceName         string
 	AdmissionUserRateLimit          int
 	AdmissionUserRateWindowSeconds  int
 	AdmissionUserOutstandingLimit   int
@@ -60,6 +61,7 @@ func Load() (Config, error) {
 		AWSEndpointURL:                  os.Getenv("AWS_ENDPOINT_URL"),
 		JudgeStorageBucket:              os.Getenv("JUDGE_STORAGE_BUCKET"),
 		JudgeSubmissionsQueue:           os.Getenv("JUDGE_SUBMISSIONS_QUEUE_NAME"),
+		JudgeWorkerInstanceName:         os.Getenv("JUDGE_WORKER_INSTANCE_NAME"),
 		AdmissionUserRateLimit:          10,
 		AdmissionUserRateWindowSeconds:  60,
 		AdmissionUserOutstandingLimit:   2,

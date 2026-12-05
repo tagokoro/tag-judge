@@ -28,6 +28,17 @@ variable "instance_type" {
   default     = "t3.small"
 }
 
+variable "worker_idle_shutdown_seconds" {
+  description = "Seconds without a judge job after which the worker stops its instance. The API starts it again when a job is queued."
+  type        = number
+  default     = 600
+
+  validation {
+    condition     = var.worker_idle_shutdown_seconds >= 60
+    error_message = "Use at least 60 seconds so a freshly started worker can receive its job."
+  }
+}
+
 variable "api_instance_type" {
   description = "x86_64 EC2 instance type for the API server."
   type        = string

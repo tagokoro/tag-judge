@@ -1,4 +1,5 @@
 pub mod heartbeat;
+pub mod idle;
 pub mod mock_sqs;
 pub mod models;
 pub mod orchestrator;

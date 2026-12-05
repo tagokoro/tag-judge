@@ -177,12 +177,22 @@ func buildJudgeInfra(ctx context.Context, cfg config.Config) (repository.Artifac
 	if err != nil {
 		return nil, nil, err
 	}
+	var executionDispatcher repository.ExecutionDispatcher = dispatcher
+	if cfg.JudgeWorkerInstanceName != "" {
+		waker, err := judgeinfra.NewWorkerWaker(awsConfig, dispatcher.QueueURL(), cfg.JudgeWorkerInstanceName, slog.Default())
+		if err != nil {
+			return nil, nil, err
+		}
+		go waker.Run(ctx, 15*time.Second)
+		executionDispatcher = judgeinfra.NewWakingDispatcher(dispatcher, waker, slog.Default())
+	}
 	slog.Info(
 		"using AWS judge infra adapters",
 		"region", cfg.AWSRegion,
 		"endpoint_configured", cfg.AWSEndpointURL != "",
 		"bucket", cfg.JudgeStorageBucket,
 		"queue", cfg.JudgeSubmissionsQueue,
+		"worker_instance_name", cfg.JudgeWorkerInstanceName,
 	)
-	return judgeinfra.NewS3SourceCodeStorage(awsConfig, cfg.JudgeStorageBucket, cfg.AWSEndpointURL), dispatcher, nil
+	return judgeinfra.NewS3SourceCodeStorage(awsConfig, cfg.JudgeStorageBucket, cfg.AWSEndpointURL), executionDispatcher, nil
 }

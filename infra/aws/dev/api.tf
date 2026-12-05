@@ -29,8 +29,23 @@ resource "aws_iam_role_policy" "api" {
       {
         Sid      = "DispatchJobs"
         Effect   = "Allow"
-        Action   = ["sqs:GetQueueUrl", "sqs:SendMessage"]
+        Action   = ["sqs:GetQueueUrl", "sqs:GetQueueAttributes", "sqs:SendMessage"]
         Resource = aws_sqs_queue.submissions.arn
+      },
+      {
+        Sid      = "FindJudgeWorker"
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeInstances"]
+        Resource = "*"
+      },
+      {
+        Sid      = "StartJudgeWorker"
+        Effect   = "Allow"
+        Action   = ["ec2:StartInstances"]
+        Resource = "arn:aws:ec2:${var.aws_region}:${data.aws_caller_identity.current.account_id}:instance/*"
+        Condition = {
+          StringEquals = { "aws:ResourceTag/Name" = local.worker_name }
+        }
       },
       {
         Sid      = "ReadAPIConfiguration"
@@ -115,6 +130,7 @@ resource "aws_instance" "api" {
     go_version           = var.api_go_version
     queue_name           = aws_sqs_queue.submissions.name
     bucket_name          = aws_s3_bucket.artifacts.bucket
+    worker_name          = local.worker_name
     secret_arn           = data.aws_secretsmanager_secret.api.arn
     dev_header_auth      = var.api_dev_header_auth
     service_env_script   = file("${path.module}/scripts/configure_service_env.py")

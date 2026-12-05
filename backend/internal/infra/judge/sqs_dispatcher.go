@@ -40,6 +40,10 @@ func NewSQSDispatcher(ctx context.Context, cfg aws.Config, queueName string, end
 	return &SQSDispatcher{client: client, queueURL: *response.QueueUrl}, nil
 }
 
+func (d *SQSDispatcher) QueueURL() string {
+	return d.queueURL
+}
+
 func (d *SQSDispatcher) Dispatch(ctx context.Context, job repository.ExecutionJob) error {
 	body, err := marshalExecutionJob(job)
 	if err != nil {
