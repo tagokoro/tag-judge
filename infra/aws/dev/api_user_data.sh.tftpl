@@ -99,6 +99,42 @@ WantedBy=multi-user.target
 SERVICE
 systemctl daemon-reload
 systemctl enable --now judge-api
+%{ if tunnel_enabled ~}
+
+# Public traffic reaches the API and frontend through a Cloudflare Tunnel that
+# this instance dials out to, so no load balancer or inbound port is needed.
+# The tunnel's public hostnames are managed in the Cloudflare dashboard.
+curl --retry 3 -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
+echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' >/etc/apt/sources.list.d/cloudflared.list
+apt-get update
+apt-get install -y cloudflared
+python3 /opt/tag-judge-setup/configure_service_env.py \
+  --region '${aws_region}' --secret-arn '${secret_arn}' --service cloudflared
+cat >/etc/systemd/system/cloudflared-tunnel.service <<'SERVICE'
+[Unit]
+Description=Cloudflare Tunnel for tag-judge
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+DynamicUser=true
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run
+EnvironmentFile=/etc/tag-judge/cloudflared.env
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+# cloudflared never calls AWS, so keep it away from the role's credentials.
+IPAddressDeny=169.254.169.254
+
+[Install]
+WantedBy=multi-user.target
+SERVICE
+systemctl daemon-reload
+systemctl enable --now cloudflared-tunnel
+%{ endif ~}
 
 cat >/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CLOUDWATCH_CONFIG'
 {
