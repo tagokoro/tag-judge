@@ -92,6 +92,7 @@ func run() error {
 	groupUsecase := usecase.NewGroupUsecase(groupRepo)
 	userProfileUsecase := usecase.NewUserProfileUsecase(userProfileRepo, avatarStorage)
 	categoryUsecase := usecase.NewCategoryUsecase(categoryRepo, userProfileRepo)
+	userContentUsecase := usecase.NewUserContentUsecase(userProfileRepo, categoryRepo, libraryRepo, problemRepo)
 	libraryUsecase := usecase.NewLibraryUsecase(categoryRepo, libraryRepo)
 	libraryVersionUsecase := usecase.NewLibraryVersionUsecase(libraryUsecase, libraryVersionRepo)
 
@@ -104,7 +105,7 @@ func run() error {
 	authHandler := handler.NewAuthHandler(authUsecase, cfg.CookieSecure, cfg.AuthSuccessRedirectURL)
 	authMiddleware := appmiddleware.NewAuthMiddleware(authRepo, oauthRepo, cfg.DevHeaderAuth).
 		WithResourceMetadata(handler.ResourceMetadataURL(cfg.PublicBaseURL))
-	userProfileHandler := handler.NewUserProfileHandler(userProfileUsecase)
+	userProfileHandler := handler.NewUserProfileHandler(userProfileUsecase, userContentUsecase)
 	categoryHandler := handler.NewCategoryHandler(categoryUsecase)
 	libraryHandler := handler.NewLibraryHandler(libraryUsecase)
 	libraryVersionHandler := handler.NewLibraryVersionHandler(libraryVersionUsecase)

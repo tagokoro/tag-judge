@@ -16,7 +16,9 @@ type UserProfile struct {
 	UserID string
 	Handle string
 	// AvatarID names the uploaded picture; nil shows the handle's first letter.
-	AvatarID  *string
+	AvatarID *string
+	// Links are the user's names on other services, shown on their profile.
+	Links     ExternalLinks
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

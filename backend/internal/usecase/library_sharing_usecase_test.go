@@ -128,6 +128,23 @@ func (r *fakeUserProfileRepository) SetAvatar(_ context.Context, userID string, 
 	return r.profile, nil
 }
 
+func (r *fakeUserProfileRepository) UpdateLinks(_ context.Context, params repository.UpdateUserProfileLinksParams) (*domain.UserProfile, error) {
+	if r.profile == nil || r.profile.UserID != params.UserID {
+		return nil, apperror.NotFound("USER_NOT_FOUND", "user not found")
+	}
+	updated := *r.profile
+	for _, link := range []struct {
+		change repository.LinkChange
+		field  **string
+	}{{params.AtCoder, &updated.Links.AtCoder}, {params.X, &updated.Links.X}, {params.GitHub, &updated.Links.GitHub}} {
+		if link.change.Set {
+			*link.field = link.change.Value
+		}
+	}
+	r.profile = &updated
+	return r.profile, nil
+}
+
 func authorProfiles() *fakeUserProfileRepository {
 	return &fakeUserProfileRepository{profile: &domain.UserProfile{UserID: authorUserID, Handle: "seed-author"}}
 }
@@ -294,6 +311,8 @@ type fakeLibraryRepository struct {
 	updateCalls         int
 	library             *domain.Library
 	listParams          *repository.ListLibrariesParams
+	listByOwnerParams   *repository.ListOwnerLibrariesParams
+	ownerLibraries      []domain.Library
 }
 
 func (r *fakeLibraryRepository) Create(_ context.Context, params repository.CreateLibraryParams) (*domain.Library, error) {
@@ -327,6 +346,18 @@ func (r *fakeLibraryRepository) FindByPublicID(_ context.Context, publicID strin
 func (r *fakeLibraryRepository) ListByCategory(_ context.Context, params repository.ListLibrariesParams) ([]domain.Library, error) {
 	r.listParams = &params
 	return nil, nil
+}
+
+func (r *fakeLibraryRepository) ListByOwner(_ context.Context, params repository.ListOwnerLibrariesParams) ([]domain.Library, error) {
+	r.listByOwnerParams = &params
+	return r.ownerLibraries, nil
+}
+
+func (r *fakeLibraryRepository) CountByOwner(_ context.Context, _ string, includePrivate bool) (int, error) {
+	if includePrivate {
+		return 2, nil
+	}
+	return 1, nil
 }
 
 func (r *fakeLibraryRepository) ListAllPublic(_ context.Context, limit, offset int) ([]domain.Library, error) {

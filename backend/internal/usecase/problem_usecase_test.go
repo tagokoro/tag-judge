@@ -359,6 +359,14 @@ func (r *fakeProblemRepository) ListByCreator(_ context.Context, params reposito
 	return []domain.Problem{r.problem}, nil
 }
 
+func (r *fakeProblemRepository) ListCreatedBy(_ context.Context, _ repository.ListProblemsCreatedByParams) ([]domain.Problem, error) {
+	return []domain.Problem{r.problem}, nil
+}
+
+func (r *fakeProblemRepository) CountCreatedBy(_ context.Context, _ string, _ bool) (int, error) {
+	return 1, nil
+}
+
 func (r *fakeProblemRepository) FindByID(_ context.Context, id int64) (*domain.Problem, error) {
 	problem := r.problem
 	problem.ID = id

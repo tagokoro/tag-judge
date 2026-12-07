@@ -85,6 +85,14 @@ func (r *fakeLibraryRepo) ListByCategory(_ context.Context, _ repository.ListLib
 	return []domain.Library{}, nil
 }
 
+func (r *fakeLibraryRepo) ListByOwner(_ context.Context, _ repository.ListOwnerLibrariesParams) ([]domain.Library, error) {
+	return []domain.Library{}, nil
+}
+
+func (r *fakeLibraryRepo) CountByOwner(_ context.Context, _ string, _ bool) (int, error) {
+	return 0, nil
+}
+
 func (r *fakeLibraryRepo) ListAllPublic(_ context.Context, _, _ int) ([]domain.Library, error) {
 	return nil, nil
 }

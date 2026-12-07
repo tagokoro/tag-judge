@@ -274,6 +274,32 @@ func (r *LibraryRepository) ListByCategory(ctx context.Context, params repositor
 	return libraries, nil
 }
 
+func (r *LibraryRepository) ListByOwner(ctx context.Context, params repository.ListOwnerLibrariesParams) ([]domain.Library, error) {
+	rows, err := r.queries.ListOwnerLibraries(ctx, sqlc.ListOwnerLibrariesParams{
+		OwnerUserID:    params.OwnerUserID,
+		CategoryID:     nullableText(params.CategoryID),
+		IncludePrivate: params.IncludePrivate,
+		ResultLimit:    int32(params.Limit),
+		ResultOffset:   int32(params.Offset),
+	})
+	if err != nil {
+		return nil, err
+	}
+	libraries := make([]domain.Library, 0, len(rows))
+	for _, row := range rows {
+		libraries = append(libraries, *libraryFromRow(sqlc.GetLibraryByPublicIDRow(row)))
+	}
+	return libraries, nil
+}
+
+func (r *LibraryRepository) CountByOwner(ctx context.Context, ownerUserID string, includePrivate bool) (int, error) {
+	count, err := r.queries.CountOwnerLibraries(ctx, sqlc.CountOwnerLibrariesParams{
+		OwnerUserID:    ownerUserID,
+		IncludePrivate: includePrivate,
+	})
+	return int(count), err
+}
+
 func (r *LibraryRepository) ListAllPublic(ctx context.Context, limit, offset int) ([]domain.Library, error) {
 	rows, err := r.queries.ListAllPublicLibraries(ctx, sqlc.ListAllPublicLibrariesParams{
 		ResultLimit:  int32(limit),

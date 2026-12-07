@@ -33,6 +33,60 @@ export function userPath(handle: string): string {
   return `/users/${encodeURIComponent(handle)}`;
 }
 
+/** The tabs of a user's profile page, Overview first. */
+export const USER_TABS = ["overview", "libraries", "problems"] as const;
+export type UserTab = (typeof USER_TABS)[number];
+
+/** Rows per page on the Libraries and Problems tabs. */
+export const USER_PAGE_SIZE = 20;
+/** Rows the Overview tab's cards show. */
+export const OVERVIEW_LIBRARIES = 6;
+export const OVERVIEW_PROBLEMS = 5;
+// The API takes offsets up to 2^31 - 1; later pages are simply empty.
+const MAX_USER_PAGE = Math.floor((2 ** 31 - 1) / USER_PAGE_SIZE) + 1;
+
+/**
+ * A tab of the profile page. Defaults stay out of the URL: Overview has no
+ * `tab`, page 1 no `page`, and only the Libraries tab takes a category.
+ */
+export function userTabPath(
+  handle: string,
+  { tab = "overview", category, page = 1 }: { tab?: UserTab; category?: string | null; page?: number } = {},
+): string {
+  const query = new URLSearchParams();
+  if (tab !== "overview") {
+    query.set("tab", tab);
+  }
+  if (tab === "libraries" && category) {
+    query.set("category", category);
+  }
+  if (tab !== "overview" && page > 1) {
+    query.set("page", String(page));
+  }
+  const search = query.toString();
+  return search ? `${userPath(handle)}?${search}` : userPath(handle);
+}
+
+type SearchValue = string | string[] | undefined;
+
+/** The profile tab a `?tab=` names; anything unexpected is Overview, never a 404. */
+export function parseUserTab(value: SearchValue): UserTab {
+  return USER_TABS.find((tab) => tab === value) ?? "overview";
+}
+
+/** The page a `?page=` names; anything but a positive integer is page 1. */
+export function parseUserPage(value: SearchValue): number {
+  if (typeof value !== "string" || !/^[1-9]\d{0,15}$/.test(value)) {
+    return 1;
+  }
+  return Math.min(Number(value), MAX_USER_PAGE);
+}
+
+/** A single `?category=` value, or null. */
+export function parseSearchString(value: SearchValue): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
 export function categoryPath(handle: string, categoryId: string): string {
   return `${userPath(handle)}/categories/${encodeURIComponent(categoryId)}`;
 }

@@ -6,13 +6,18 @@ import { libraryPath, problemPath, submissionPath, userPath } from "@/lib/routes
 import type { Library, Problem } from "@/lib/types";
 import { VisibilityBadge } from "./ui";
 
-/** Libraries as rows. `showCategory` adds the owner and category for site-wide lists. */
+/**
+ * Libraries as rows. `showCategory` adds the owner and category for site-wide
+ * lists; `showVisibility` can drop the badge where every row is public.
+ */
 export function LibraryList({
   libraries,
   showCategory = false,
+  showVisibility = true,
 }: {
   libraries: Library[];
   showCategory?: boolean;
+  showVisibility?: boolean;
 }) {
   return (
     <ul className="lib-list">
@@ -28,7 +33,7 @@ export function LibraryList({
                   {showCategory ? `@${library.owner} / ${library.category.name}` : library.category.name}
                 </span>
               </span>
-              <VisibilityBadge visibility={library.visibility} />
+              {showVisibility ? <VisibilityBadge visibility={library.visibility} /> : null}
               {summary ? <span className="lib-desc">{summary}</span> : null}
             </Link>
           </li>
@@ -61,7 +66,7 @@ export function ProblemList({ problems, showVisibility = false }: { problems: Pr
             </td>
             {showVisibility ? (
               <td data-label="Visibility">
-                <VisibilityBadge visibility={problem.visibility === "public" ? "public" : "private"} />
+                <VisibilityBadge visibility={problemVisibility(problem.visibility)} />
               </td>
             ) : null}
           </tr>
@@ -69,6 +74,10 @@ export function ProblemList({ problems, showVisibility = false }: { problems: Pr
       </tbody>
     </table>
   );
+}
+
+function problemVisibility(visibility: string): "public" | "private" | "group" {
+  return visibility === "public" || visibility === "group" ? visibility : "private";
 }
 
 export interface SubmissionRow {

@@ -25,6 +25,9 @@ import type {
   SubmissionDetail,
   UpdateLibraryInput,
   UpdateCategoryInput,
+  UpdateLinksInput,
+  UserListOptions,
+  UserPage,
   UserProfile,
 } from "./types";
 
@@ -160,13 +163,30 @@ function list(path: string, limit = LIST_LIMIT): string {
   return `${path}?limit=${limit}`;
 }
 
+function userList(path: string, { limit, offset = 0 }: UserListOptions, category?: string | null): string {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (offset > 0) {
+    query.set("offset", String(offset));
+  }
+  if (category) {
+    query.set("category", category);
+  }
+  return `${path}?${query}`;
+}
+
 // Categories and libraries are addressed by their id alone.
 export interface JudgeClient {
   getMe(): Promise<Me>;
   logout(): Promise<void>;
   /** Registers the caller's handle, once. */
   createProfile(input: CreateProfileInput): Promise<UserProfile>;
-  getUser(handle: string): Promise<UserProfile>;
+  getUser(handle: string): Promise<UserPage>;
+  /** The user's libraries across their categories, newest update first; `category` narrows to one. */
+  listUserLibraries(handle: string, options: UserListOptions & { category?: string | null }): Promise<Library[]>;
+  /** The problems the user created, newest update first. */
+  listUserProblems(handle: string, options: UserListOptions): Promise<Problem[]>;
+  /** Change the caller's links to other services. */
+  updateProfileLinks(input: UpdateLinksInput): Promise<UserProfile>;
   /** Replace the caller's picture with an image file (PNG, JPEG, or WebP, up to 1 MB). */
   uploadAvatar(file: Blob): Promise<UserProfile>;
   deleteAvatar(): Promise<void>;
@@ -230,7 +250,11 @@ export function createJudgeClient(
     getMe: () => call<Me>("/me"),
     logout: () => call<void>("/auth/logout", { method: "POST" }),
     createProfile: (input) => call<UserProfile>("/me/profile", { method: "POST", json: input }),
-    getUser: (handle) => call<UserProfile>(`/users/${segment(handle)}`),
+    getUser: (handle) => call<UserPage>(`/users/${segment(handle)}`),
+    listUserLibraries: (handle, { category, ...paging }) =>
+      call<Library[]>(userList(`/users/${segment(handle)}/libraries`, paging, category)),
+    listUserProblems: (handle, paging) => call<Problem[]>(userList(`/users/${segment(handle)}/problems`, paging)),
+    updateProfileLinks: (input) => call<UserProfile>("/me/profile", { method: "PATCH", json: input }),
     // The file itself is the body; the server reads its format from the bytes.
     uploadAvatar: (file) => call<UserProfile>("/me/avatar", { method: "PUT", body: file }),
     deleteAvatar: () => call<void>("/me/avatar", { method: "DELETE" }),

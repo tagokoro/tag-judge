@@ -8,11 +8,15 @@ import {
   categoryEditPath,
   newLibraryPath,
   parseIdSegment,
+  parseSearchString,
+  parseUserPage,
+  parseUserTab,
   problemPath,
   signupNextPath,
   submissionPath,
   submissionUrlEditPath,
   userPath,
+  userTabPath,
 } from "./routes.ts";
 
 const ns = "aaaaaaaaaaaaaaaaaaaa";
@@ -58,4 +62,41 @@ test("sign-up continues only to the OAuth consent page", () => {
   assert.equal(signupNextPath(""), null);
   assert.equal(signupNextPath("?next=" + encodeURIComponent("https://evil.example/oauth/authorize?")), null);
   assert.equal(signupNextPath("?next=" + encodeURIComponent("//evil.example/oauth/authorize?")), null);
+});
+
+test("userTabPath keeps defaults out of the URL", () => {
+  assert.equal(userTabPath("alice"), "/users/alice");
+  assert.equal(userTabPath("alice", { tab: "overview", page: 3, category: ns }), "/users/alice");
+  assert.equal(userTabPath("alice", { tab: "problems" }), "/users/alice?tab=problems");
+  assert.equal(userTabPath("alice", { tab: "problems", page: 2 }), "/users/alice?tab=problems&page=2");
+  assert.equal(userTabPath("alice", { tab: "problems", category: ns }), "/users/alice?tab=problems");
+  assert.equal(
+    userTabPath("alice", { tab: "libraries", category: ns, page: 2 }),
+    `/users/alice?tab=libraries&category=${ns}&page=2`,
+  );
+  assert.equal(userTabPath("alice", { tab: "libraries", category: "a&b" }), "/users/alice?tab=libraries&category=a%26b");
+});
+
+test("parseUserTab falls back to Overview", () => {
+  assert.equal(parseUserTab("libraries"), "libraries");
+  assert.equal(parseUserTab("problems"), "problems");
+  for (const value of [undefined, "", "xyz", "Libraries", ["libraries", "problems"]]) {
+    assert.equal(parseUserTab(value), "overview");
+  }
+});
+
+test("parseUserPage reads positive integers only", () => {
+  assert.equal(parseUserPage("2"), 2);
+  for (const value of [undefined, "", "0", "-1", "1.5", "02", "abc", ["2"]]) {
+    assert.equal(parseUserPage(value), 1);
+  }
+  // Far past the end is still a page (an empty one), never an API error.
+  assert.equal(parseUserPage("99999999999"), Math.floor((2 ** 31 - 1) / 20) + 1);
+});
+
+test("parseSearchString takes one non-empty value", () => {
+  assert.equal(parseSearchString(ns), ns);
+  assert.equal(parseSearchString(""), null);
+  assert.equal(parseSearchString(undefined), null);
+  assert.equal(parseSearchString([ns, ns]), null);
 });

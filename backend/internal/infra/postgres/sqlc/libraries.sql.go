@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countOwnerLibraries = `-- name: CountOwnerLibraries :one
+SELECT count(*)
+FROM libraries l
+JOIN categories c ON c.id = l.category_id
+WHERE c.owner_user_id = (($1::text)::uuid)
+  AND ($2::boolean OR l.visibility = 'public')
+`
+
+type CountOwnerLibrariesParams struct {
+	OwnerUserID    string `json:"owner_user_id"`
+	IncludePrivate bool   `json:"include_private"`
+}
+
+func (q *Queries) CountOwnerLibraries(ctx context.Context, arg CountOwnerLibrariesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOwnerLibraries, arg.OwnerUserID, arg.IncludePrivate)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createLibrary = `-- name: CreateLibrary :one
 
 WITH l AS (
@@ -231,6 +251,83 @@ func (q *Queries) ListCategoryLibraries(ctx context.Context, arg ListCategoryLib
 	var items []ListCategoryLibrariesRow
 	for rows.Next() {
 		var i ListCategoryLibrariesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.CategoryPublicID,
+			&i.CategoryName,
+			&i.OwnerUserID,
+			&i.OwnerHandle,
+			&i.Name,
+			&i.Description,
+			&i.Visibility,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnerLibraries = `-- name: ListOwnerLibraries :many
+SELECT l.id::text AS id, l.public_id, c.public_id AS category_public_id, c.name AS category_name,
+       c.owner_user_id::text AS owner_user_id, up.handle AS owner_handle,
+       l.name, l.description, l.visibility, l.created_at, l.updated_at
+FROM libraries l
+JOIN categories c ON c.id = l.category_id
+JOIN user_profiles up ON up.user_id = c.owner_user_id
+WHERE c.owner_user_id = (($1::text)::uuid)
+  AND ($2::text IS NULL OR l.category_id = ($2::text)::uuid)
+  AND ($3::boolean OR l.visibility = 'public')
+ORDER BY l.updated_at DESC, l.public_id ASC
+LIMIT $5 OFFSET $4
+`
+
+type ListOwnerLibrariesParams struct {
+	OwnerUserID    string      `json:"owner_user_id"`
+	CategoryID     pgtype.Text `json:"category_id"`
+	IncludePrivate bool        `json:"include_private"`
+	ResultOffset   int32       `json:"result_offset"`
+	ResultLimit    int32       `json:"result_limit"`
+}
+
+type ListOwnerLibrariesRow struct {
+	ID               string             `json:"id"`
+	PublicID         string             `json:"public_id"`
+	CategoryPublicID string             `json:"category_public_id"`
+	CategoryName     string             `json:"category_name"`
+	OwnerUserID      string             `json:"owner_user_id"`
+	OwnerHandle      string             `json:"owner_handle"`
+	Name             string             `json:"name"`
+	Description      string             `json:"description"`
+	Visibility       string             `json:"visibility"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+// One owner's libraries across their categories, newest update first, for
+// the profile page. category_id (internal) narrows to one category;
+// include_private is for the owner.
+func (q *Queries) ListOwnerLibraries(ctx context.Context, arg ListOwnerLibrariesParams) ([]ListOwnerLibrariesRow, error) {
+	rows, err := q.db.Query(ctx, listOwnerLibraries,
+		arg.OwnerUserID,
+		arg.CategoryID,
+		arg.IncludePrivate,
+		arg.ResultOffset,
+		arg.ResultLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnerLibrariesRow
+	for rows.Next() {
+		var i ListOwnerLibrariesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.PublicID,

@@ -212,9 +212,12 @@ type User struct {
 }
 
 type UserProfile struct {
-	UserID    pgtype.UUID        `json:"user_id"`
-	Handle    string             `json:"handle"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-	AvatarID  pgtype.Text        `json:"avatar_id"`
+	UserID          pgtype.UUID        `json:"user_id"`
+	Handle          string             `json:"handle"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	AvatarID        pgtype.Text        `json:"avatar_id"`
+	AtcoderUsername pgtype.Text        `json:"atcoder_username"`
+	XUsername       pgtype.Text        `json:"x_username"`
+	GithubUsername  pgtype.Text        `json:"github_username"`
 }

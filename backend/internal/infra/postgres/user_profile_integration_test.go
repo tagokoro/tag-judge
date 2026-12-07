@@ -57,4 +57,34 @@ VALUES ('00000000-0000-4000-8000-000000000001', 'test', 'alice', 'Alice Google',
 	}
 	_, err = repo.SetAvatar(ctx, "00000000-0000-4000-8000-000000000002", &avatarID)
 	assertAppError(t, err, apperror.ErrNotFound, "USER_NOT_FOUND", "user not found")
+
+	// Links: only the ones marked Set change, and nil removes one.
+	alice := "00000000-0000-4000-8000-000000000001"
+	tourist, jack, octo := "tourist", "jack", "octo-cat"
+	profile, err = repo.UpdateLinks(ctx, repository.UpdateUserProfileLinksParams{
+		UserID:  alice,
+		AtCoder: repository.LinkChange{Set: true, Value: &tourist},
+		X:       repository.LinkChange{Set: true, Value: &jack},
+		GitHub:  repository.LinkChange{Set: true, Value: &octo},
+	})
+	if err != nil || *profile.Links.AtCoder != tourist || *profile.Links.X != jack || *profile.Links.GitHub != octo {
+		t.Fatalf("UpdateLinks = %+v, %v", profile, err)
+	}
+	profile, err = repo.UpdateLinks(ctx, repository.UpdateUserProfileLinksParams{
+		UserID: alice,
+		X:      repository.LinkChange{Set: true},
+	})
+	if err != nil || profile.Links.X != nil || profile.Links.AtCoder == nil || profile.Links.GitHub == nil {
+		t.Fatalf("UpdateLinks removing x = %+v, %v", profile.Links, err)
+	}
+	if found, err := repo.FindByHandle(ctx, "alice"); err != nil || found.Links.GitHub == nil || *found.Links.GitHub != octo {
+		t.Fatalf("FindByHandle links = %+v, %v", found, err)
+	}
+	// The CHECK constraints refuse what the domain would have refused.
+	bad := "https://github.com/octo"
+	if _, err := repo.UpdateLinks(ctx, repository.UpdateUserProfileLinksParams{
+		UserID: alice, GitHub: repository.LinkChange{Set: true, Value: &bad},
+	}); err == nil {
+		t.Fatal("UpdateLinks stored a URL as a GitHub username")
+	}
 }

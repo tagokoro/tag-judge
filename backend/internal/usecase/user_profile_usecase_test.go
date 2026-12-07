@@ -115,7 +115,7 @@ func TestSetMyAvatarErrors(t *testing.T) {
 
 	use = usecase.NewUserProfileUsecase(&fakeUserProfileRepository{}, newFakeAvatarStorage())
 	_, err = use.SetMyAvatar(context.Background(), authorActor(), testPNG(t))
-	assertAppError(t, err, apperror.ErrConflict, "HANDLE_REQUIRED", "create a handle before setting an avatar")
+	assertAppError(t, err, apperror.ErrConflict, "HANDLE_REQUIRED", "create a handle before changing your profile")
 }
 
 func TestDeleteMyAvatar(t *testing.T) {

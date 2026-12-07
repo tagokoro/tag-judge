@@ -58,11 +58,23 @@ type ListLibrariesParams struct {
 // Every method returns libraries with their category and owner filled in.
 // Create and Update enforce that the owner has a handle and stays within
 // domain.MaxCategoriesPerUser when they add a category.
+// ListOwnerLibrariesParams lists one owner's libraries across their
+// categories. CategoryID (internal) narrows to one category when set.
+type ListOwnerLibrariesParams struct {
+	OwnerUserID    string
+	CategoryID     *string
+	IncludePrivate bool
+	Limit          int
+	Offset         int
+}
+
 type LibraryRepository interface {
 	Create(ctx context.Context, params CreateLibraryParams) (*domain.Library, error)
 	Update(ctx context.Context, params UpdateLibraryParams) (*domain.Library, error)
 	FindByPublicID(ctx context.Context, publicID string) (*domain.Library, error)
 	ListByCategory(ctx context.Context, params ListLibrariesParams) ([]domain.Library, error)
+	ListByOwner(ctx context.Context, params ListOwnerLibrariesParams) ([]domain.Library, error)
+	CountByOwner(ctx context.Context, ownerUserID string, includePrivate bool) (int, error)
 	// ListAllPublic lists public libraries across every category.
 	ListAllPublic(ctx context.Context, limit, offset int) ([]domain.Library, error)
 }

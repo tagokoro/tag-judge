@@ -26,8 +26,8 @@
 CREATE TABLE user_profiles (
     user_id uuid PRIMARY KEY REFERENCES users (id),
     handle text NOT NULL,            -- UNIQUE、ハンドルの規則を CHECK
-    atcoder_username text,           -- 外部リンク（第 2 段階で列を足す）。NULL は未設定
-    topcoder_username text,
+    avatar_id text,                  -- プロフィール画像（000014）。NULL は頭文字
+    atcoder_username text,           -- 外部リンク（000015）。NULL は未設定
     x_username text,
     github_username text,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -61,7 +61,7 @@ CREATE TABLE user_profiles (
 | `/users/{handle}/categories/{id}` | カテゴリのページ（[ライブラリ共有 仕様](library-sharing.md#画面と-url)） | Server Component |
 | `/users/{handle}/libraries/{id}` | Library のページ（同上） | Server Component |
 | `/signup` | ハンドルの登録（登録専用。ハンドルがない人だけ） | クライアント（ログイン必須） |
-| `/settings/profile` | プロフィール画像の変更、外部リンクの編集（第 2 段階）。ハンドルがなければ `/signup` へ転送 | クライアント（ログイン必須） |
+| `/settings/profile` | プロフィール画像の変更、外部リンクの編集。ハンドルがなければ `/signup` へ転送 | クライアント（ログイン必須） |
 | `/me` | ハンドルがあれば `/users/{handle}` へ、なければ `/signup` へ転送 | クライアント |
 
 - `/me/problems` と `/me/submissions` は今のまま残す。
@@ -73,7 +73,7 @@ CREATE TABLE user_profiles (
 ```
 ┌───────────────────────────────────────────────┐
 │ (頭文字)  @handle                       [編集] │  ← 編集は本人だけ
-│           AtCoder ↗ X ↗ GitHub ↗               │  ← 設定したリンクだけ（第 2 段階）
+│           AtCoder ↗ X ↗ GitHub ↗               │  ← 設定したリンクだけ
 └───────────────────────────────────────────────┘
   Overview   Libraries 12   Problems 3            ← 選択中は濃い青の下線
  ─────────────────────────────────────────────────
@@ -84,6 +84,8 @@ CREATE TABLE user_profiles (
 - **タブ**は `?tab=` を変えるリンク（`<Link>`）で作り、選択中のタブに `aria-current="page"` を付ける。`role="tablist"` は使わない（矢印キーでの操作を実装しないため。#55 と同じ方針）。
 - `tab` の値が想定外のときは Overview を出す。`page` が 1 以上の整数でないときは 1 ページ目として扱い、範囲外なら空の一覧を出す。どちらも 404 にはしない。
 - **タブの件数**は `GET /users/{handle}` の `library_count` と `problem_count` を使う。数えるのは閲覧者が見られるものだけ（本人はすべて、他人は public のみ）。
+- **ページ送り**は 1 ページ 20 件。API は総数を返さないので、21 件を取得して 21 件目があれば「次へ」を出す。カテゴリで絞り込んだときの件数を別に数えずに済む。
+- サーバーは開いているタブのデータだけを先に取る。dev ヘッダーの本人はサーバーから見えないので、クライアントで読み直す（他のページと同じ）。
 
 #### Overview
 
@@ -92,7 +94,7 @@ CREATE TABLE user_profiles (
 | Libraries | 最後に更新された Library を 6 件。各行にカテゴリの名前を付ける。右上に「すべて見る →」（`?tab=libraries`） |
 | Problems | 最後に更新された Problem を 5 件。右上に「すべて見る →」（`?tab=problems`） |
 
-- 中身が 0 件のカードは、空であることを短く書いて表示する（例：「public な Library はまだありません。」）。本人には作成への案内を出す。
+- 中身が 0 件のときは「まだライブラリがありません。」「まだ問題がありません。」とだけ出す。本人にも他人にも同じ文にし、作成への案内は付けない（Libraries タブの「Library を作成」ボタンは本人に出す）。
 
 #### Libraries タブ
 
@@ -108,23 +110,25 @@ CREATE TABLE user_profiles (
 
 ### 設定ページ `/settings/profile`
 
-- ハンドルは変更できないので、設定ページには出さない（プロフィールページとユーザーメニューで分かる）。プロフィール画像のアップロードと削除だけを置く。
-- 外部リンク（第 2 段階）は、サービスごとに URL の前半（例：`https://atcoder.jp/users/`）を入力欄の前に出し、完成する URL が分かるようにする。「保存」で `PATCH /me/profile` を呼ぶ。
+- ハンドルは変更できないので、設定ページには出さない（プロフィールページとユーザーメニューで分かる）。プロフィール画像と外部リンクのカードを置く。
+- 外部リンクは、サービスごとに URL の前半（例：`https://atcoder.jp/users/`）を入力欄の前に出し、完成する URL が分かるようにする。プロフィール画像と同じく「更新」で保存し（変更したリンクだけを `PATCH /me/profile` で送る）、「取り消す」で元に戻す。
 - フォームを `<form>` にして Enter キーで送信できるようにするのは、全ページまとめて #53 で行う。
 
-## 外部リンク（第 2 段階）
+## 外部リンク
 
 URL ではなく各サービスのユーザー名を保存し、URL はサーバーで組み立てて返す。任意の URL を受け付けないので、`javascript:` などのスキームによる悪用は起きない。
 
 | サービス | 受け付ける形式 | 組み立てる URL |
 | --- | --- | --- |
 | AtCoder | `^[A-Za-z0-9_]{3,16}$` | `https://atcoder.jp/users/{username}` |
-| TopCoder | 実装前に要確認（下記） | `https://profiles.topcoder.com/{username}`（パスとして encode する） |
 | X | `^[A-Za-z0-9_]{1,15}$` | `https://x.com/{username}` |
 | GitHub | `^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$` | `https://github.com/{username}` |
 
 - 入力の前後の空白と、先頭の `@` を取り除いてから検証する。空文字か `null` は削除として扱う。
-- 正となる検証は `domain` で行い、DB の CHECK は最後の守りとして置く（提出 URL と同じ方針）。違反は 400 `INVALID_ATCODER_USERNAME` / `INVALID_TOPCODER_USERNAME` / `INVALID_X_USERNAME` / `INVALID_GITHUB_USERNAME`。
+- 正となる検証は `domain` で行い、DB の CHECK は最後の守りとして置く（提出 URL と同じ方針）。違反は 400 `INVALID_ATCODER_USERNAME` / `INVALID_X_USERNAME` / `INVALID_GITHUB_USERNAME`。
+- `PATCH /me/profile` では、送らなかったリンクはそのまま残す。一部のリンクだけを送るクライアントで、ほかのリンクが消えないようにするため。
+- `GET /users/{handle}` などのプロフィールは `external_links: [{service, username, url}]` を返す。設定したものだけを、AtCoder → X → GitHub の順に並べる。
+- TopCoder は今は扱わない。ハンドルの規則が資料で確かめられなかったため（新規登録は 3〜15 文字だが、内部の API は 64 文字まで受け付け、使える記号が分からない）。
 - リンクは新しいタブで開き、`rel="noopener noreferrer nofollow"` を付ける。
 
 ## アバター
@@ -176,8 +180,8 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 | PUT | `/me/avatar` | 必須 | 本文に画像ファイルをそのまま送り、プロフィール画像を変える。形式が違えば 400 `INVALID_AVATAR_IMAGE`、大きすぎれば 400 `AVATAR_TOO_LARGE`、ハンドルがなければ 409 `HANDLE_REQUIRED` |
 | DELETE | `/me/avatar` | 必須 | プロフィール画像を消して頭文字に戻す（204）。画像がなくても成功 |
 | GET | `/avatars/{avatar_id}` | 不要 | プロフィール画像（256×256 の PNG） |
-| PATCH | `/me/profile` | 必須 | 外部リンクを変える（第 2 段階）。ハンドルがなければ 409 `HANDLE_REQUIRED` |
-| GET | `/users/{handle}` | 不要 | プロフィール（第 2 段階で `library_count`, `problem_count`, 外部リンクを足す） |
+| PATCH | `/me/profile` | 必須 | 外部リンク（`atcoder` / `x` / `github`）を変える。ハンドルがなければ 409 `HANDLE_REQUIRED` |
+| GET | `/users/{handle}` | 不要 | プロフィール（`external_links` を含む）と、タブの件数 `library_count`, `problem_count` |
 | GET | `/users/{handle}/libraries` | 不要 | カテゴリをまたぐ Library の一覧。`category`（カテゴリの ID）, `limit`, `offset` |
 | GET | `/users/{handle}/problems` | 不要 | そのユーザーが作った Problem の一覧。`limit`, `offset` |
 
@@ -190,7 +194,8 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 | PR | 内容 |
 | --- | --- |
 | PR 1 | `user_profiles` とハンドル、登録ページ `/signup`、カテゴリ（Library の作成・移動で自動で作り、空になれば消す）、カテゴリと Library のランダムな ID と自由な名前、`/users/{handle}/...` の URL と、ID で引く API への移行、`created_by` / `owner` / `submitter` のハンドル化。`/users/{handle}` は仮に「プロフィール + Categories のカード」とし、`GET /users/{handle}` はハンドルだけを返す |
-| PR 2 | プロフィールページ（Overview / Libraries / Problems のタブ）、外部リンク（`PATCH /me/profile`）、`GET /users/{handle}/libraries`・`/problems`、`GET /users/{handle}` の件数と外部リンク。OpenAPI にはこの PR で足す |
+| PR 2a | プロフィールページ（Overview / Libraries / Problems のタブ）、`GET /users/{handle}/libraries`・`/problems`、`GET /users/{handle}` の件数。OpenAPI にはこの PR で足す |
+| PR 2b | 外部リンク（AtCoder / X / GitHub。`PATCH /me/profile`、設定ページの入力欄、プロフィールの `external_links`） |
 | PR 3 | ユーザーメニュー（新しい項目、#55 のユーザーメニュー部分） |
 | 以降 | アバターのアップロード |
 
@@ -198,7 +203,6 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 
 ## 実装前に確認すること
 
-- TopCoder のハンドルに使える文字と長さ。
 - （確認済み）テストケースを更新すると `SetCurrentTestCasesKey` が `problems.updated_at` も更新するので、Problems の「最後に更新された順」に含まれる。
 
 ## 対象外
