@@ -62,3 +62,20 @@ LEFT JOIN user_profiles up ON up.user_id = p.created_by
 WHERE p.created_by = ((sqlc.arg(created_by)::text)::uuid)
 ORDER BY p.id DESC
 LIMIT sqlc.arg(result_limit) OFFSET sqlc.arg(result_offset);
+
+-- One creator's problems for their profile page, newest update first.
+-- include_hidden is for the creator: everyone else sees public ones only.
+-- name: ListProblemsCreatedBy :many
+SELECT p.id, p.title, p.statement, p.time_limit_ms, p.memory_limit_kb, p.visibility, p.current_test_cases_key, p.created_by::text AS created_by, up.handle AS created_by_handle, p.created_at, p.updated_at
+FROM problems p
+LEFT JOIN user_profiles up ON up.user_id = p.created_by
+WHERE p.created_by = ((sqlc.arg(created_by)::text)::uuid)
+  AND (sqlc.arg(include_hidden)::boolean OR p.visibility = 'public')
+ORDER BY p.updated_at DESC, p.id DESC
+LIMIT sqlc.arg(result_limit) OFFSET sqlc.arg(result_offset);
+
+-- name: CountProblemsCreatedBy :one
+SELECT count(*)
+FROM problems p
+WHERE p.created_by = ((sqlc.arg(created_by)::text)::uuid)
+  AND (sqlc.arg(include_hidden)::boolean OR p.visibility = 'public');

@@ -12,9 +12,10 @@ import (
 )
 
 const createUserProfile = `-- name: CreateUserProfile :one
+
 INSERT INTO user_profiles (user_id, handle)
 VALUES ((($1::text)::uuid), $2)
-RETURNING user_id::text AS user_id, handle, avatar_id, created_at, updated_at
+RETURNING user_id::text AS user_id, handle, avatar_id, atcoder_username, x_username, github_username, created_at, updated_at
 `
 
 type CreateUserProfileParams struct {
@@ -23,13 +24,18 @@ type CreateUserProfileParams struct {
 }
 
 type CreateUserProfileRow struct {
-	UserID    string             `json:"user_id"`
-	Handle    string             `json:"handle"`
-	AvatarID  pgtype.Text        `json:"avatar_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UserID          string             `json:"user_id"`
+	Handle          string             `json:"handle"`
+	AvatarID        pgtype.Text        `json:"avatar_id"`
+	AtcoderUsername pgtype.Text        `json:"atcoder_username"`
+	XUsername       pgtype.Text        `json:"x_username"`
+	GithubUsername  pgtype.Text        `json:"github_username"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
+// Every profile query returns the same columns, so their generated rows
+// convert to one another.
 func (q *Queries) CreateUserProfile(ctx context.Context, arg CreateUserProfileParams) (CreateUserProfileRow, error) {
 	row := q.db.QueryRow(ctx, createUserProfile, arg.UserID, arg.Handle)
 	var i CreateUserProfileRow
@@ -37,6 +43,9 @@ func (q *Queries) CreateUserProfile(ctx context.Context, arg CreateUserProfilePa
 		&i.UserID,
 		&i.Handle,
 		&i.AvatarID,
+		&i.AtcoderUsername,
+		&i.XUsername,
+		&i.GithubUsername,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -44,17 +53,20 @@ func (q *Queries) CreateUserProfile(ctx context.Context, arg CreateUserProfilePa
 }
 
 const getUserProfileByHandle = `-- name: GetUserProfileByHandle :one
-SELECT user_id::text AS user_id, handle, avatar_id, created_at, updated_at
+SELECT user_id::text AS user_id, handle, avatar_id, atcoder_username, x_username, github_username, created_at, updated_at
 FROM user_profiles
 WHERE handle = $1
 `
 
 type GetUserProfileByHandleRow struct {
-	UserID    string             `json:"user_id"`
-	Handle    string             `json:"handle"`
-	AvatarID  pgtype.Text        `json:"avatar_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UserID          string             `json:"user_id"`
+	Handle          string             `json:"handle"`
+	AvatarID        pgtype.Text        `json:"avatar_id"`
+	AtcoderUsername pgtype.Text        `json:"atcoder_username"`
+	XUsername       pgtype.Text        `json:"x_username"`
+	GithubUsername  pgtype.Text        `json:"github_username"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) GetUserProfileByHandle(ctx context.Context, handle string) (GetUserProfileByHandleRow, error) {
@@ -64,6 +76,9 @@ func (q *Queries) GetUserProfileByHandle(ctx context.Context, handle string) (Ge
 		&i.UserID,
 		&i.Handle,
 		&i.AvatarID,
+		&i.AtcoderUsername,
+		&i.XUsername,
+		&i.GithubUsername,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -71,17 +86,20 @@ func (q *Queries) GetUserProfileByHandle(ctx context.Context, handle string) (Ge
 }
 
 const getUserProfileByUserID = `-- name: GetUserProfileByUserID :one
-SELECT user_id::text AS user_id, handle, avatar_id, created_at, updated_at
+SELECT user_id::text AS user_id, handle, avatar_id, atcoder_username, x_username, github_username, created_at, updated_at
 FROM user_profiles
 WHERE user_id = (($1::text)::uuid)
 `
 
 type GetUserProfileByUserIDRow struct {
-	UserID    string             `json:"user_id"`
-	Handle    string             `json:"handle"`
-	AvatarID  pgtype.Text        `json:"avatar_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UserID          string             `json:"user_id"`
+	Handle          string             `json:"handle"`
+	AvatarID        pgtype.Text        `json:"avatar_id"`
+	AtcoderUsername pgtype.Text        `json:"atcoder_username"`
+	XUsername       pgtype.Text        `json:"x_username"`
+	GithubUsername  pgtype.Text        `json:"github_username"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) GetUserProfileByUserID(ctx context.Context, userID string) (GetUserProfileByUserIDRow, error) {
@@ -91,6 +109,9 @@ func (q *Queries) GetUserProfileByUserID(ctx context.Context, userID string) (Ge
 		&i.UserID,
 		&i.Handle,
 		&i.AvatarID,
+		&i.AtcoderUsername,
+		&i.XUsername,
+		&i.GithubUsername,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -101,7 +122,7 @@ const setUserProfileAvatar = `-- name: SetUserProfileAvatar :one
 UPDATE user_profiles
 SET avatar_id = $1, updated_at = now()
 WHERE user_id = (($2::text)::uuid)
-RETURNING user_id::text AS user_id, handle, avatar_id, created_at, updated_at
+RETURNING user_id::text AS user_id, handle, avatar_id, atcoder_username, x_username, github_username, created_at, updated_at
 `
 
 type SetUserProfileAvatarParams struct {
@@ -110,11 +131,14 @@ type SetUserProfileAvatarParams struct {
 }
 
 type SetUserProfileAvatarRow struct {
-	UserID    string             `json:"user_id"`
-	Handle    string             `json:"handle"`
-	AvatarID  pgtype.Text        `json:"avatar_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UserID          string             `json:"user_id"`
+	Handle          string             `json:"handle"`
+	AvatarID        pgtype.Text        `json:"avatar_id"`
+	AtcoderUsername pgtype.Text        `json:"atcoder_username"`
+	XUsername       pgtype.Text        `json:"x_username"`
+	GithubUsername  pgtype.Text        `json:"github_username"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) SetUserProfileAvatar(ctx context.Context, arg SetUserProfileAvatarParams) (SetUserProfileAvatarRow, error) {
@@ -124,6 +148,66 @@ func (q *Queries) SetUserProfileAvatar(ctx context.Context, arg SetUserProfileAv
 		&i.UserID,
 		&i.Handle,
 		&i.AvatarID,
+		&i.AtcoderUsername,
+		&i.XUsername,
+		&i.GithubUsername,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateUserProfileLinks = `-- name: UpdateUserProfileLinks :one
+UPDATE user_profiles
+SET atcoder_username = CASE WHEN $1::boolean THEN $2::text ELSE atcoder_username END,
+    x_username = CASE WHEN $3::boolean THEN $4::text ELSE x_username END,
+    github_username = CASE WHEN $5::boolean THEN $6::text ELSE github_username END,
+    updated_at = now()
+WHERE user_id = (($7::text)::uuid)
+RETURNING user_id::text AS user_id, handle, avatar_id, atcoder_username, x_username, github_username, created_at, updated_at
+`
+
+type UpdateUserProfileLinksParams struct {
+	SetAtcoder      bool        `json:"set_atcoder"`
+	AtcoderUsername pgtype.Text `json:"atcoder_username"`
+	SetX            bool        `json:"set_x"`
+	XUsername       pgtype.Text `json:"x_username"`
+	SetGithub       bool        `json:"set_github"`
+	GithubUsername  pgtype.Text `json:"github_username"`
+	UserID          string      `json:"user_id"`
+}
+
+type UpdateUserProfileLinksRow struct {
+	UserID          string             `json:"user_id"`
+	Handle          string             `json:"handle"`
+	AvatarID        pgtype.Text        `json:"avatar_id"`
+	AtcoderUsername pgtype.Text        `json:"atcoder_username"`
+	XUsername       pgtype.Text        `json:"x_username"`
+	GithubUsername  pgtype.Text        `json:"github_username"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+// Each set_* flag says whether to change that link; a changed link takes the
+// given value, where NULL removes it. Links left out keep their value.
+func (q *Queries) UpdateUserProfileLinks(ctx context.Context, arg UpdateUserProfileLinksParams) (UpdateUserProfileLinksRow, error) {
+	row := q.db.QueryRow(ctx, updateUserProfileLinks,
+		arg.SetAtcoder,
+		arg.AtcoderUsername,
+		arg.SetX,
+		arg.XUsername,
+		arg.SetGithub,
+		arg.GithubUsername,
+		arg.UserID,
+	)
+	var i UpdateUserProfileLinksRow
+	err := row.Scan(
+		&i.UserID,
+		&i.Handle,
+		&i.AvatarID,
+		&i.AtcoderUsername,
+		&i.XUsername,
+		&i.GithubUsername,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

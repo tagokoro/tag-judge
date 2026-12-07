@@ -74,3 +74,26 @@ JOIN user_profiles up ON up.user_id = c.owner_user_id
 WHERE l.visibility = 'public'
 ORDER BY l.created_at DESC, l.public_id ASC
 LIMIT sqlc.arg(result_limit) OFFSET sqlc.arg(result_offset);
+
+-- One owner's libraries across their categories, newest update first, for
+-- the profile page. category_id (internal) narrows to one category;
+-- include_private is for the owner.
+-- name: ListOwnerLibraries :many
+SELECT l.id::text AS id, l.public_id, c.public_id AS category_public_id, c.name AS category_name,
+       c.owner_user_id::text AS owner_user_id, up.handle AS owner_handle,
+       l.name, l.description, l.visibility, l.created_at, l.updated_at
+FROM libraries l
+JOIN categories c ON c.id = l.category_id
+JOIN user_profiles up ON up.user_id = c.owner_user_id
+WHERE c.owner_user_id = ((sqlc.arg(owner_user_id)::text)::uuid)
+  AND (sqlc.narg(category_id)::text IS NULL OR l.category_id = (sqlc.narg(category_id)::text)::uuid)
+  AND (sqlc.arg(include_private)::boolean OR l.visibility = 'public')
+ORDER BY l.updated_at DESC, l.public_id ASC
+LIMIT sqlc.arg(result_limit) OFFSET sqlc.arg(result_offset);
+
+-- name: CountOwnerLibraries :one
+SELECT count(*)
+FROM libraries l
+JOIN categories c ON c.id = l.category_id
+WHERE c.owner_user_id = ((sqlc.arg(owner_user_id)::text)::uuid)
+  AND (sqlc.arg(include_private)::boolean OR l.visibility = 'public');

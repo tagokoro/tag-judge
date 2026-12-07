@@ -248,6 +248,33 @@ test("createJudgeClient builds the profile and category endpoints", async () => 
   assert.deepEqual(JSON.parse(calls[0].init.body), { handle: "alice" });
 });
 
+test("createJudgeClient builds the profile page list URLs", async () => {
+  const { calls, fake } = recorder(jsonResponse(200, { data: [] }));
+  const client = createJudgeClient(() => null, fake);
+
+  await client.listUserLibraries("alice", { limit: 6 });
+  await client.listUserLibraries("alice", { limit: 21, offset: 20, category: "aaaaaaaaaaaaaaaaaaaa" });
+  await client.listUserProblems("a-b", { limit: 21, offset: 0 });
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [
+      "/api/v1/users/alice/libraries?limit=6",
+      "/api/v1/users/alice/libraries?limit=21&offset=20&category=aaaaaaaaaaaaaaaaaaaa",
+      "/api/v1/users/a-b/problems?limit=21",
+    ],
+  );
+});
+
+test("createJudgeClient patches the profile links as JSON", async () => {
+  const { calls, fake } = recorder(jsonResponse(200, { data: {} }));
+  const client = createJudgeClient(() => null, fake);
+
+  await client.updateProfileLinks({ github: "octo", x: null });
+  assert.equal(calls[0].url, "/api/v1/me/profile");
+  assert.equal(calls[0].init.method, "PATCH");
+  assert.deepEqual(JSON.parse(calls[0].init.body), { github: "octo", x: null });
+});
+
 test("createJudgeClient sends an avatar as the raw request body", async () => {
   const { calls, fake } = recorder((url, init) =>
     init.method === "DELETE" ? jsonResponse(204) : jsonResponse(200, { data: {} }),

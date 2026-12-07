@@ -14,10 +14,38 @@ export interface Me {
   avatar_url: string | null;
 }
 
-/** A user's public profile (GET /users/{handle}). */
+export type ExternalService = "atcoder" | "x" | "github";
+
+/** A link the user set. The server builds `url` from the validated username. */
+export interface ExternalLink {
+  service: ExternalService;
+  username: string;
+  url: string;
+}
+
+/** A user's public profile. */
 export interface UserProfile {
   handle: string;
   avatar_url: string | null;
+  /** Only the links that are set, AtCoder → X → GitHub. */
+  external_links: ExternalLink[];
+}
+
+/**
+ * PATCH /me/profile. A service left out keeps its link; null or "" removes
+ * it; a username replaces it.
+ */
+export type UpdateLinksInput = Partial<Record<ExternalService, string | null>>;
+
+/** GET /users/{handle}: the profile and its page's tab counts, as the caller sees them. */
+export interface UserPage extends UserProfile {
+  library_count: number;
+  problem_count: number;
+}
+
+export interface UserListOptions {
+  limit: number;
+  offset?: number;
 }
 
 export interface CreateProfileInput {

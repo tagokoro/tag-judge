@@ -920,6 +920,12 @@ textarea.code-input {
   color: var(--rose);
 }
 
+.badge-group {
+  background: var(--mist);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
 /* ---------- Profile ---------- */
 
 .profile-head {
@@ -934,6 +940,146 @@ textarea.code-input {
   width: 72px;
   height: 72px;
   font-size: 1.9rem;
+}
+
+/* The user's accounts on other services, under their handle. */
+.external-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+/* Settings: the fixed start of a URL in front of its input. */
+.prefixed-input {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.prefixed-input > span {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+  background: var(--mist);
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.prefixed-input > input {
+  min-width: 0;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.link-fields {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Profile tabs: links, with the open one underlined like the site nav. */
+.profile-tabs {
+  display: flex;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.profile-tabs a {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 44px;
+  padding: 12px 2px 10px;
+  color: var(--muted);
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.profile-tabs a:hover {
+  color: var(--ink);
+}
+
+.profile-tabs a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.profile-tabs a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--deep);
+}
+
+.tab-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A row of filter links, such as the Libraries tab's categories. */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.filter-row a {
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.filter-row a:hover {
+  border-color: var(--mizu);
+  color: var(--ink);
+}
+
+.filter-row a[aria-current="page"] {
+  border-color: var(--deep);
+  background: var(--deep);
+  color: var(--paper);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.see-all {
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .avatar-settings {

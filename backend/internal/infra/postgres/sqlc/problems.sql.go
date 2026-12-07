@@ -11,6 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countProblemsCreatedBy = `-- name: CountProblemsCreatedBy :one
+SELECT count(*)
+FROM problems p
+WHERE p.created_by = (($1::text)::uuid)
+  AND ($2::boolean OR p.visibility = 'public')
+`
+
+type CountProblemsCreatedByParams struct {
+	CreatedBy     string `json:"created_by"`
+	IncludeHidden bool   `json:"include_hidden"`
+}
+
+func (q *Queries) CountProblemsCreatedBy(ctx context.Context, arg CountProblemsCreatedByParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countProblemsCreatedBy, arg.CreatedBy, arg.IncludeHidden)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createProblem = `-- name: CreateProblem :one
 WITH p AS (
     INSERT INTO problems (title, statement, time_limit_ms, memory_limit_kb, visibility, created_by)
@@ -166,6 +185,76 @@ func (q *Queries) ListProblemsByCreator(ctx context.Context, arg ListProblemsByC
 	var items []ListProblemsByCreatorRow
 	for rows.Next() {
 		var i ListProblemsByCreatorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Statement,
+			&i.TimeLimitMs,
+			&i.MemoryLimitKb,
+			&i.Visibility,
+			&i.CurrentTestCasesKey,
+			&i.CreatedBy,
+			&i.CreatedByHandle,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProblemsCreatedBy = `-- name: ListProblemsCreatedBy :many
+SELECT p.id, p.title, p.statement, p.time_limit_ms, p.memory_limit_kb, p.visibility, p.current_test_cases_key, p.created_by::text AS created_by, up.handle AS created_by_handle, p.created_at, p.updated_at
+FROM problems p
+LEFT JOIN user_profiles up ON up.user_id = p.created_by
+WHERE p.created_by = (($1::text)::uuid)
+  AND ($2::boolean OR p.visibility = 'public')
+ORDER BY p.updated_at DESC, p.id DESC
+LIMIT $4 OFFSET $3
+`
+
+type ListProblemsCreatedByParams struct {
+	CreatedBy     string `json:"created_by"`
+	IncludeHidden bool   `json:"include_hidden"`
+	ResultOffset  int32  `json:"result_offset"`
+	ResultLimit   int32  `json:"result_limit"`
+}
+
+type ListProblemsCreatedByRow struct {
+	ID                  int64              `json:"id"`
+	Title               string             `json:"title"`
+	Statement           string             `json:"statement"`
+	TimeLimitMs         int32              `json:"time_limit_ms"`
+	MemoryLimitKb       int32              `json:"memory_limit_kb"`
+	Visibility          string             `json:"visibility"`
+	CurrentTestCasesKey string             `json:"current_test_cases_key"`
+	CreatedBy           string             `json:"created_by"`
+	CreatedByHandle     pgtype.Text        `json:"created_by_handle"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+// One creator's problems for their profile page, newest update first.
+// include_hidden is for the creator: everyone else sees public ones only.
+func (q *Queries) ListProblemsCreatedBy(ctx context.Context, arg ListProblemsCreatedByParams) ([]ListProblemsCreatedByRow, error) {
+	rows, err := q.db.Query(ctx, listProblemsCreatedBy,
+		arg.CreatedBy,
+		arg.IncludeHidden,
+		arg.ResultOffset,
+		arg.ResultLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProblemsCreatedByRow
+	for rows.Next() {
+		var i ListProblemsCreatedByRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,

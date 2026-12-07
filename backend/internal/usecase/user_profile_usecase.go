@@ -52,6 +52,49 @@ func (u *UserProfileUsecase) GetByHandle(ctx context.Context, handle string) (*d
 	return u.profiles.FindByHandle(ctx, handle)
 }
 
+// LinkInput is one link of an update as the user typed it. Set is false when
+// the request left the link out, which keeps it as it is.
+type LinkInput struct {
+	Set bool
+	Raw string
+}
+
+type UpdateLinksInput struct {
+	AtCoder LinkInput
+	X       LinkInput
+	GitHub  LinkInput
+}
+
+// UpdateMyLinks changes the links the input sets. Each is cleaned up and
+// checked against its service's username rules; an empty one is removed.
+func (u *UserProfileUsecase) UpdateMyLinks(ctx context.Context, actor auth.Actor, input UpdateLinksInput) (*domain.UserProfile, error) {
+	if _, err := u.requireMine(ctx, actor); err != nil {
+		return nil, err
+	}
+	params := repository.UpdateUserProfileLinksParams{UserID: actor.UserID}
+	for _, link := range []struct {
+		service domain.ExternalService
+		input   LinkInput
+		change  *repository.LinkChange
+		code    string
+		message string
+	}{
+		{domain.ExternalServiceAtCoder, input.AtCoder, &params.AtCoder, "INVALID_ATCODER_USERNAME", "atcoder must be 3-16 letters, digits, or underscores"},
+		{domain.ExternalServiceX, input.X, &params.X, "INVALID_X_USERNAME", "x must be 1-15 letters, digits, or underscores"},
+		{domain.ExternalServiceGitHub, input.GitHub, &params.GitHub, "INVALID_GITHUB_USERNAME", "github must be 1-39 letters, digits, or single hyphens, not starting or ending with a hyphen"},
+	} {
+		if !link.input.Set {
+			continue
+		}
+		username, err := domain.NormalizeExternalUsername(link.service, link.input.Raw)
+		if err != nil {
+			return nil, apperror.InvalidInput(link.code, link.message)
+		}
+		*link.change = repository.LinkChange{Set: true, Value: username}
+	}
+	return u.profiles.UpdateLinks(ctx, params)
+}
+
 // SetMyAvatar replaces the actor's picture with data, normalized to a square
 // PNG. The new picture is stored under a new id before the profile points at
 // it, so the profile never names a missing object.
@@ -118,7 +161,7 @@ func (u *UserProfileUsecase) requireMine(ctx context.Context, actor auth.Actor) 
 		return nil, err
 	}
 	if profile == nil {
-		return nil, apperror.Conflict("HANDLE_REQUIRED", "create a handle before setting an avatar")
+		return nil, apperror.Conflict("HANDLE_REQUIRED", "create a handle before changing your profile")
 	}
 	return profile, nil
 }

@@ -861,9 +861,12 @@ func newTestRouterWithHandlers(options *testRouterOptions) http.Handler {
 		Me:          handler.NewMeHandler(usecase.NewUserProfileUsecase(options.profiles, options.avatars)),
 		AuthHTTP:    handler.NewAuthHandler(authUsecase, false, "/"),
 		Auth:        appmiddleware.NewAuthMiddleware(authRepo, options.oauth, true).WithResourceMetadata(handler.ResourceMetadataURL(routerBaseURL)),
-		Profiles:    handler.NewUserProfileHandler(usecase.NewUserProfileUsecase(options.profiles, options.avatars)),
-		Categories:  handler.NewCategoryHandler(usecase.NewCategoryUsecase(options.categories, options.profiles)),
-		Libraries:   handler.NewLibraryHandler(usecase.NewLibraryUsecase(options.categories, options.libraries)),
+		Profiles: handler.NewUserProfileHandler(
+			usecase.NewUserProfileUsecase(options.profiles, options.avatars),
+			usecase.NewUserContentUsecase(options.profiles, options.categories, options.libraries, problemRepo),
+		),
+		Categories: handler.NewCategoryHandler(usecase.NewCategoryUsecase(options.categories, options.profiles)),
+		Libraries:  handler.NewLibraryHandler(usecase.NewLibraryUsecase(options.categories, options.libraries)),
 		LibraryVersions: handler.NewLibraryVersionHandler(usecase.NewLibraryVersionUsecase(
 			usecase.NewLibraryUsecase(options.categories, options.libraries), options.versions,
 		)),
@@ -897,6 +900,21 @@ func (r *fakeProblemRepository) ListByCreator(_ context.Context, params reposito
 }
 
 // FindByID serves routerUserID's private problem.
+// ListCreatedBy serves routerUserID's private problem to its creator only.
+func (r *fakeProblemRepository) ListCreatedBy(_ context.Context, params repository.ListProblemsCreatedByParams) ([]domain.Problem, error) {
+	if !params.IncludeHidden {
+		return []domain.Problem{}, nil
+	}
+	return []domain.Problem{{ID: 7, Title: "Mine", Visibility: domain.ProblemVisibilityPrivate, CreatedBy: params.CreatedBy, CreatedByHandle: "seed-author"}}, nil
+}
+
+func (r *fakeProblemRepository) CountCreatedBy(_ context.Context, _ string, includeHidden bool) (int, error) {
+	if includeHidden {
+		return 1, nil
+	}
+	return 0, nil
+}
+
 func (r *fakeProblemRepository) FindByID(_ context.Context, id int64) (*domain.Problem, error) {
 	return &domain.Problem{
 		ID: id, Title: "A + B", Statement: "Compute.", TimeLimitMS: 1000, MemoryLimitKB: 262144,
@@ -1234,6 +1252,7 @@ func TestProfileAndCategoryRoutesRequireAuth(t *testing.T) {
 		body   string
 	}{
 		{method: http.MethodPost, path: "/api/v1/me/profile", body: `{"handle":"seed-author"}`},
+		{method: http.MethodPatch, path: "/api/v1/me/profile", body: `{"github":"octo"}`},
 		{method: http.MethodPut, path: "/api/v1/me/avatar", body: "image"},
 		{method: http.MethodDelete, path: "/api/v1/me/avatar"},
 		{method: http.MethodGet, path: "/api/v1/me/categories"},
@@ -1264,7 +1283,7 @@ func TestCreateMyProfileRoute(t *testing.T) {
 	if res.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d: %s", res.Code, http.StatusCreated, res.Body.String())
 	}
-	if res.Body.String() != `{"data":{"handle":"alice","avatar_url":null}}`+"\n" {
+	if res.Body.String() != `{"data":{"handle":"alice","avatar_url":null,"external_links":[]}}`+"\n" {
 		t.Fatalf("body = %s", res.Body.String())
 	}
 	if options.profiles.createParams.UserID != routerUserID {
@@ -1276,7 +1295,7 @@ func TestGetUserProfileRoute(t *testing.T) {
 	router := newTestRouter()
 	res := httptest.NewRecorder()
 	router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v1/users/seed-author", nil))
-	if res.Code != http.StatusOK || res.Body.String() != `{"data":{"handle":"seed-author","avatar_url":null}}`+"\n" {
+	if res.Code != http.StatusOK || res.Body.String() != `{"data":{"handle":"seed-author","avatar_url":null,"external_links":[],"library_count":0,"problem_count":0}}`+"\n" {
 		t.Fatalf("GET /users/seed-author = %d %s", res.Code, res.Body.String())
 	}
 
@@ -1286,6 +1305,159 @@ func TestGetUserProfileRoute(t *testing.T) {
 		t.Fatalf("unknown handle status = %d, want 404", res.Code)
 	}
 	assertErrorCode(t, res, "USER_NOT_FOUND")
+}
+
+func TestUserPageRoutesShowTheOwnerEverything(t *testing.T) {
+	options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{})
+	private := options.libraries.library
+	private.Visibility = domain.LibraryVisibilityPrivate
+	options.libraries.listAll = []domain.Library{options.libraries.library, private}
+	options.libraries.listPublic = []domain.Library{options.libraries.library}
+	router := newTestRouterWithHandlers(options)
+
+	get := func(path string, owner bool) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if owner {
+			setAuth(req, "author")
+		}
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d %s", path, res.Code, res.Body.String())
+		}
+		return res.Body.String()
+	}
+
+	if body := get("/api/v1/users/seed-author", true); !strings.Contains(body, `"library_count":2,"problem_count":1`) {
+		t.Fatalf("owner counts: %s", body)
+	}
+	if body := get("/api/v1/users/seed-author", false); !strings.Contains(body, `"library_count":1,"problem_count":0`) {
+		t.Fatalf("visitor counts: %s", body)
+	}
+	if body := get("/api/v1/users/seed-author/libraries", true); strings.Count(body, `"name":"UnionFind"`) != 2 {
+		t.Fatalf("owner libraries: %s", body)
+	}
+	if body := get("/api/v1/users/seed-author/libraries?category="+routerCategoryID, false); strings.Count(body, `"name":"UnionFind"`) != 1 {
+		t.Fatalf("visitor libraries in category: %s", body)
+	}
+	if body := get("/api/v1/users/seed-author/problems", true); !strings.Contains(body, `"title":"Mine"`) {
+		t.Fatalf("owner problems: %s", body)
+	}
+	if body := get("/api/v1/users/seed-author/problems", false); body != `{"data":[]}`+"\n" {
+		t.Fatalf("visitor problems: %s", body)
+	}
+}
+
+func TestUserLibrariesRouteIgnoresUnknownCategories(t *testing.T) {
+	options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{})
+	options.libraries.listPublic = []domain.Library{options.libraries.library}
+	router := newTestRouterWithHandlers(options)
+	// A stale filter link must leave an empty list, not an error page.
+	for _, category := range []string{"cccccccccccccccccccc", "not-an-id"} {
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v1/users/seed-author/libraries?category="+category, nil))
+		if res.Code != http.StatusOK || res.Body.String() != `{"data":[]}`+"\n" {
+			t.Fatalf("category %s = %d %s", category, res.Code, res.Body.String())
+		}
+	}
+}
+
+func TestUserPageRoutesErrors(t *testing.T) {
+	router := newTestRouter()
+	tests := []struct {
+		path   string
+		status int
+		code   string
+	}{
+		{path: "/api/v1/users/nobody/libraries", status: http.StatusNotFound, code: "USER_NOT_FOUND"},
+		{path: "/api/v1/users/nobody/problems", status: http.StatusNotFound, code: "USER_NOT_FOUND"},
+		{path: "/api/v1/users/seed-author/libraries?limit=0", status: http.StatusBadRequest, code: "INVALID_LIMIT"},
+		{path: "/api/v1/users/seed-author/problems?offset=x", status: http.StatusBadRequest, code: "INVALID_OFFSET"},
+	}
+	for _, test := range tests {
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, test.path, nil))
+		if res.Code != test.status {
+			t.Fatalf("GET %s = %d, want %d: %s", test.path, res.Code, test.status, res.Body.String())
+		}
+		assertErrorCode(t, res, test.code)
+	}
+}
+
+func TestUpdateMyProfileLinksRoute(t *testing.T) {
+	options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{})
+	router := newTestRouterWithHandlers(options)
+	patch := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPatch, "/api/v1/me/profile", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		setAuth(req, "author")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		return res
+	}
+
+	res := patch(`{"atcoder":" @tourist ","x":"jack","github":"octo-cat"}`)
+	want := `{"data":{"handle":"seed-author","avatar_url":null,"external_links":[` +
+		`{"service":"atcoder","username":"tourist","url":"https://atcoder.jp/users/tourist"},` +
+		`{"service":"x","username":"jack","url":"https://x.com/jack"},` +
+		`{"service":"github","username":"octo-cat","url":"https://github.com/octo-cat"}]}}` + "\n"
+	if res.Code != http.StatusOK || res.Body.String() != want {
+		t.Fatalf("PATCH = %d %s", res.Code, res.Body.String())
+	}
+
+	// Left out keeps a link; null and "" remove one.
+	res = patch(`{"x":null,"github":""}`)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"external_links":[{"service":"atcoder"`) || strings.Contains(res.Body.String(), `"service":"x"`) || strings.Contains(res.Body.String(), `"service":"github"`) {
+		t.Fatalf("PATCH removal = %d %s", res.Code, res.Body.String())
+	}
+
+	// The public profile shows the links too.
+	res = httptest.NewRecorder()
+	router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v1/users/seed-author", nil))
+	if !strings.Contains(res.Body.String(), `"url":"https://atcoder.jp/users/tourist"`) {
+		t.Fatalf("GET /users/seed-author = %s", res.Body.String())
+	}
+}
+
+func TestUpdateMyProfileLinksRouteRejects(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     string
+		noHandle bool
+		status   int
+		code     string
+	}{
+		{name: "bad atcoder", body: `{"atcoder":"ab"}`, status: http.StatusBadRequest, code: "INVALID_ATCODER_USERNAME"},
+		{name: "bad x", body: `{"x":"way_too_long_for_x_handles"}`, status: http.StatusBadRequest, code: "INVALID_X_USERNAME"},
+		{name: "a URL", body: `{"github":"https://github.com/octo"}`, status: http.StatusBadRequest, code: "INVALID_GITHUB_USERNAME"},
+		{name: "javascript", body: `{"github":"javascript:alert(1)"}`, status: http.StatusBadRequest, code: "INVALID_GITHUB_USERNAME"},
+		{name: "unknown service", body: `{"topcoder":"tourist"}`, status: http.StatusBadRequest, code: "INVALID_REQUEST_BODY"},
+		{name: "not a string", body: `{"github":42}`, status: http.StatusBadRequest, code: "INVALID_REQUEST_BODY"},
+		{name: "no handle", body: `{"github":"octo"}`, noHandle: true, status: http.StatusConflict, code: "HANDLE_REQUIRED"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{})
+			if test.noHandle {
+				options.profiles.profile = nil
+			}
+			router := newTestRouterWithHandlers(options)
+			req := httptest.NewRequest(http.MethodPatch, "/api/v1/me/profile", bytes.NewBufferString(test.body))
+			req.Header.Set("Content-Type", "application/json")
+			setAuth(req, "author")
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			if res.Code != test.status {
+				t.Fatalf("status = %d, want %d: %s", res.Code, test.status, res.Body.String())
+			}
+			assertErrorCode(t, res, test.code)
+			if !test.noHandle && options.profiles.profile.Links != (domain.ExternalLinks{}) {
+				t.Fatalf("a rejected request changed the links: %+v", options.profiles.profile.Links)
+			}
+		})
+	}
 }
 
 func TestMyAvatarRoutes(t *testing.T) {
@@ -1981,6 +2153,23 @@ func (r *routerUserProfileRepository) SetAvatar(_ context.Context, userID string
 	return r.profile, nil
 }
 
+func (r *routerUserProfileRepository) UpdateLinks(_ context.Context, params repository.UpdateUserProfileLinksParams) (*domain.UserProfile, error) {
+	if r.profile == nil || r.profile.UserID != params.UserID {
+		return nil, apperror.NotFound("USER_NOT_FOUND", "user not found")
+	}
+	updated := *r.profile
+	for _, link := range []struct {
+		change repository.LinkChange
+		field  **string
+	}{{params.AtCoder, &updated.Links.AtCoder}, {params.X, &updated.Links.X}, {params.GitHub, &updated.Links.GitHub}} {
+		if link.change.Set {
+			*link.field = link.change.Value
+		}
+	}
+	r.profile = &updated
+	return r.profile, nil
+}
+
 type fakeAvatarStorage struct {
 	objects map[string][]byte
 }
@@ -2070,6 +2259,20 @@ func (r *fakeLibraryRouterRepository) ListByCategory(_ context.Context, params r
 		return r.listAll, nil
 	}
 	return r.listPublic, nil
+}
+
+func (r *fakeLibraryRouterRepository) ListByOwner(_ context.Context, params repository.ListOwnerLibrariesParams) ([]domain.Library, error) {
+	if params.IncludePrivate {
+		return r.listAll, nil
+	}
+	return r.listPublic, nil
+}
+
+func (r *fakeLibraryRouterRepository) CountByOwner(_ context.Context, _ string, includePrivate bool) (int, error) {
+	if includePrivate {
+		return len(r.listAll), nil
+	}
+	return len(r.listPublic), nil
 }
 
 func (r *fakeLibraryRouterRepository) ListAllPublic(_ context.Context, _, _ int) ([]domain.Library, error) {

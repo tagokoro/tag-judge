@@ -167,7 +167,8 @@ export function Avatar({ name, src = null, large = false }: { name: string; src?
   );
 }
 
-export function VisibilityBadge({ visibility }: { visibility: Visibility }) {
+/** A visibility badge. Problems also have `group`: shared with a group, not public. */
+export function VisibilityBadge({ visibility }: { visibility: Visibility | "group" }) {
   return (
     <span className={`badge badge-${visibility}`}>
       {visibility}

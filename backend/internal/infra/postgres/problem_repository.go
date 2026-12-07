@@ -130,6 +130,33 @@ func (r *ProblemRepository) ListByCreator(ctx context.Context, params repository
 	return problems, nil
 }
 
+func (r *ProblemRepository) ListCreatedBy(ctx context.Context, params repository.ListProblemsCreatedByParams) ([]domain.Problem, error) {
+	rows, err := r.queries.ListProblemsCreatedBy(ctx, sqlc.ListProblemsCreatedByParams{
+		CreatedBy:     params.CreatedBy,
+		IncludeHidden: params.IncludeHidden,
+		ResultLimit:   int32(params.Limit),
+		ResultOffset:  int32(params.Offset),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	problems := make([]domain.Problem, 0, len(rows))
+	for _, row := range rows {
+		problems = append(problems, newProblem(row.ID, row.Title, row.Statement, row.TimeLimitMs, row.MemoryLimitKb, row.Visibility, row.CurrentTestCasesKey, row.CreatedBy, row.CreatedByHandle, row.CreatedAt, row.UpdatedAt))
+	}
+
+	return problems, nil
+}
+
+func (r *ProblemRepository) CountCreatedBy(ctx context.Context, createdBy string, includeHidden bool) (int, error) {
+	count, err := r.queries.CountProblemsCreatedBy(ctx, sqlc.CountProblemsCreatedByParams{
+		CreatedBy:     createdBy,
+		IncludeHidden: includeHidden,
+	})
+	return int(count), err
+}
+
 func (r *ProblemRepository) SetCurrentTestCasesKey(ctx context.Context, problemID int64, key string) error {
 	return r.queries.SetCurrentTestCasesKey(ctx, sqlc.SetCurrentTestCasesKeyParams{
 		ID:                  problemID,

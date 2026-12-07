@@ -18,6 +18,21 @@ type UserProfileRepository interface {
 	FindByHandle(ctx context.Context, handle string) (*domain.UserProfile, error)
 	// SetAvatar replaces the user's avatar id; nil removes it.
 	SetAvatar(ctx context.Context, userID string, avatarID *string) (*domain.UserProfile, error)
+	UpdateLinks(ctx context.Context, params UpdateUserProfileLinksParams) (*domain.UserProfile, error)
+}
+
+// LinkChange is one link of an update: Set says whether to change it at all,
+// and Value is the new username, where nil removes the link.
+type LinkChange struct {
+	Set   bool
+	Value *string
+}
+
+type UpdateUserProfileLinksParams struct {
+	UserID  string
+	AtCoder LinkChange
+	X       LinkChange
+	GitHub  LinkChange
 }
 
 // AvatarStorage keeps the normalized avatar PNGs, one object per avatar id.

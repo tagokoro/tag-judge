@@ -43,7 +43,7 @@ func (r *UserProfileRepository) Create(ctx context.Context, params repository.Cr
 		}
 		return nil, err
 	}
-	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
+	return newUserProfile(sqlc.GetUserProfileByUserIDRow(row)), nil
 }
 
 func (r *UserProfileRepository) FindByUserID(ctx context.Context, userID string) (*domain.UserProfile, error) {
@@ -51,7 +51,7 @@ func (r *UserProfileRepository) FindByUserID(ctx context.Context, userID string)
 	if err != nil {
 		return nil, userProfileError(err)
 	}
-	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
+	return newUserProfile(row), nil
 }
 
 func (r *UserProfileRepository) FindByHandle(ctx context.Context, handle string) (*domain.UserProfile, error) {
@@ -59,7 +59,7 @@ func (r *UserProfileRepository) FindByHandle(ctx context.Context, handle string)
 	if err != nil {
 		return nil, userProfileError(err)
 	}
-	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
+	return newUserProfile(sqlc.GetUserProfileByUserIDRow(row)), nil
 }
 
 // SetAvatar replaces the user's avatar id; nil removes it.
@@ -71,7 +71,24 @@ func (r *UserProfileRepository) SetAvatar(ctx context.Context, userID string, av
 	if err != nil {
 		return nil, userProfileError(err)
 	}
-	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
+	return newUserProfile(sqlc.GetUserProfileByUserIDRow(row)), nil
+}
+
+// UpdateLinks changes the links params names; the others keep their value.
+func (r *UserProfileRepository) UpdateLinks(ctx context.Context, params repository.UpdateUserProfileLinksParams) (*domain.UserProfile, error) {
+	row, err := r.queries.UpdateUserProfileLinks(ctx, sqlc.UpdateUserProfileLinksParams{
+		UserID:          params.UserID,
+		SetAtcoder:      params.AtCoder.Set,
+		AtcoderUsername: nullableText(params.AtCoder.Value),
+		SetX:            params.X.Set,
+		XUsername:       nullableText(params.X.Value),
+		SetGithub:       params.GitHub.Set,
+		GithubUsername:  nullableText(params.GitHub.Value),
+	})
+	if err != nil {
+		return nil, userProfileError(err)
+	}
+	return newUserProfile(sqlc.GetUserProfileByUserIDRow(row)), nil
 }
 
 func userProfileError(err error) error {
@@ -81,13 +98,20 @@ func userProfileError(err error) error {
 	return err
 }
 
-func newUserProfile(userID, handle string, avatarID pgtype.Text, createdAt, updatedAt pgtype.Timestamptz) *domain.UserProfile {
+// newUserProfile maps the shared profile row; every profile query returns
+// the same columns, so their rows convert to this one.
+func newUserProfile(row sqlc.GetUserProfileByUserIDRow) *domain.UserProfile {
 	return &domain.UserProfile{
-		UserID:    userID,
-		Handle:    handle,
-		AvatarID:  optionalText(avatarID),
-		CreatedAt: createdAt.Time,
-		UpdatedAt: updatedAt.Time,
+		UserID:   row.UserID,
+		Handle:   row.Handle,
+		AvatarID: optionalText(row.AvatarID),
+		Links: domain.ExternalLinks{
+			AtCoder: optionalText(row.AtcoderUsername),
+			X:       optionalText(row.XUsername),
+			GitHub:  optionalText(row.GithubUsername),
+		},
+		CreatedAt: row.CreatedAt.Time,
+		UpdatedAt: row.UpdatedAt.Time,
 	}
 }
 

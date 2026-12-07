@@ -769,6 +769,37 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+    patch:
+      summary: Change the caller's links to other services
+      description: |-
+        Each of atcoder, x, and github is optional: left out keeps the link,
+        null or "" removes it, and a username replaces it. Surrounding spaces
+        and one leading "@" are dropped first. Only usernames are accepted;
+        the server builds each URL. 400 INVALID_ATCODER_USERNAME,
+        INVALID_X_USERNAME, or INVALID_GITHUB_USERNAME for a username that
+        breaks the service's rules; 400 INVALID_REQUEST_BODY for an unknown
+        field; 409 HANDLE_REQUIRED when the caller has no handle.
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileLinksRequest"
+      responses:
+        "200":
+          description: The profile with its links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /me/avatar:
     put:
       summary: Replace the caller's profile picture
@@ -899,16 +930,20 @@ paths:
   /users/{handle}:
     get:
       summary: Get a user's public profile
-      description: Publicly readable. Never includes the user id, email, or Google account name.
+      description: |-
+        Publicly readable. Never includes the user id, email, or Google
+        account name. library_count and problem_count are the profile page's
+        tab counts as the caller sees them: the user themself counts every
+        library and problem, everyone else only public ones.
       parameters:
         - $ref: "#/components/parameters/HandlePath"
       responses:
         "200":
-          description: User profile
+          description: User profile with tab counts
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserProfileResponse"
+                $ref: "#/components/schemas/UserPageResponse"
         "404":
           $ref: "#/components/responses/Error"
   /users/{handle}/categories:
@@ -929,6 +964,57 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CategoryListResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /users/{handle}/libraries:
+    get:
+      summary: List a user's libraries across their categories
+      description: |-
+        The user themself sees every library; everyone else sees only public
+        ones. Ordered by updated_at DESC. category narrows to one of the
+        user's categories; a category the caller may not see, another user's,
+        or an unknown one gives an empty list rather than an error.
+      parameters:
+        - $ref: "#/components/parameters/HandlePath"
+        - name: category
+          in: query
+          required: false
+          description: A category id of this user.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/LimitQuery"
+        - $ref: "#/components/parameters/OffsetQuery"
+      responses:
+        "200":
+          description: Libraries visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LibraryListResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /users/{handle}/problems:
+    get:
+      summary: List the problems a user created
+      description: |-
+        The user themself sees public, private, and group problems; everyone
+        else sees only public ones, even members of the group. Ordered by
+        updated_at DESC, then id DESC.
+      parameters:
+        - $ref: "#/components/parameters/HandlePath"
+        - $ref: "#/components/parameters/LimitQuery"
+        - $ref: "#/components/parameters/OffsetQuery"
+      responses:
+        "200":
+          description: Problems visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemListResponse"
         "400":
           $ref: "#/components/responses/Error"
         "404":
@@ -1889,19 +1975,68 @@ components:
           maxLength: 16
     UserProfile:
       type: object
-      required: [handle, avatar_url]
+      required: [handle, avatar_url, external_links]
       properties:
+        external_links:
+          type: array
+          description: Only the links that are set, in the order atcoder, x, github.
+          items:
+            $ref: "#/components/schemas/ExternalLink"
         handle:
           type: string
         avatar_url:
           type: [string, "null"]
           description: Path of the user's picture (/api/v1/avatars/{avatar_id}); null shows the handle's first letter.
+    ExternalLink:
+      type: object
+      required: [service, username, url]
+      properties:
+        service:
+          type: string
+          enum: [atcoder, x, github]
+        username:
+          type: string
+        url:
+          type: string
+          format: uri
+          description: Built by the server from the username, e.g. https://atcoder.jp/users/{username}.
+    UpdateProfileLinksRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        atcoder:
+          type: [string, "null"]
+          description: 3-16 letters, digits, or underscores.
+        x:
+          type: [string, "null"]
+          description: 1-15 letters, digits, or underscores.
+        github:
+          type: [string, "null"]
+          description: 1-39 letters, digits, or single hyphens, not starting or ending with a hyphen.
     UserProfileResponse:
       type: object
       required: [data]
       properties:
         data:
           $ref: "#/components/schemas/UserProfile"
+    UserPage:
+      allOf:
+        - $ref: "#/components/schemas/UserProfile"
+        - type: object
+          required: [library_count, problem_count]
+          properties:
+            library_count:
+              type: integer
+              minimum: 0
+            problem_count:
+              type: integer
+              minimum: 0
+    UserPageResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/UserPage"
     UpdateCategoryRequest:
       type: object
       additionalProperties: false
