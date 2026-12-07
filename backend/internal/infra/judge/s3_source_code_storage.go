@@ -18,13 +18,17 @@ type S3SourceCodeStorage struct {
 }
 
 func NewS3SourceCodeStorage(cfg aws.Config, bucket string, endpointURL string) *S3SourceCodeStorage {
-	client := s3.NewFromConfig(cfg, func(options *s3.Options) {
+	return &S3SourceCodeStorage{client: newS3Client(cfg, endpointURL), bucket: bucket}
+}
+
+// newS3Client points the client at endpointURL (LocalStack) when it is set.
+func newS3Client(cfg aws.Config, endpointURL string) *s3.Client {
+	return s3.NewFromConfig(cfg, func(options *s3.Options) {
 		if endpointURL != "" {
 			options.BaseEndpoint = aws.String(endpointURL)
 			options.UsePathStyle = true
 		}
 	})
-	return &S3SourceCodeStorage{client: client, bucket: bucket}
 }
 
 func (s *S3SourceCodeStorage) PutSourceCode(ctx context.Context, params repository.PutSourceCodeParams) error {

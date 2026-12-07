@@ -18,6 +18,7 @@ test("dev headers are sent only when dev auth is enabled", () => {
     role: devUser.role,
     source: "dev",
     handle: null,
+    avatarUrl: null,
   });
   assert.deepEqual(devHeadersOf(state), { "X-User-ID": devUser.userId, "X-User-Role": devUser.role });
 });

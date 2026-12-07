@@ -216,4 +216,5 @@ type UserProfile struct {
 	Handle    string             `json:"handle"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	AvatarID  pgtype.Text        `json:"avatar_id"`
 }

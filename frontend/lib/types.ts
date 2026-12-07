@@ -10,11 +10,14 @@ export interface Me {
   role: Role;
   /** The user's only name. Null until they register at /signup. */
   handle: string | null;
+  /** Where the uploaded picture is served from. Null shows the handle's first letter. */
+  avatar_url: string | null;
 }
 
 /** A user's public profile (GET /users/{handle}). */
 export interface UserProfile {
   handle: string;
+  avatar_url: string | null;
 }
 
 export interface CreateProfileInput {

@@ -43,7 +43,7 @@ func (r *UserProfileRepository) Create(ctx context.Context, params repository.Cr
 		}
 		return nil, err
 	}
-	return newUserProfile(row.UserID, row.Handle, row.CreatedAt, row.UpdatedAt), nil
+	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
 }
 
 func (r *UserProfileRepository) FindByUserID(ctx context.Context, userID string) (*domain.UserProfile, error) {
@@ -51,7 +51,7 @@ func (r *UserProfileRepository) FindByUserID(ctx context.Context, userID string)
 	if err != nil {
 		return nil, userProfileError(err)
 	}
-	return newUserProfile(row.UserID, row.Handle, row.CreatedAt, row.UpdatedAt), nil
+	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
 }
 
 func (r *UserProfileRepository) FindByHandle(ctx context.Context, handle string) (*domain.UserProfile, error) {
@@ -59,7 +59,19 @@ func (r *UserProfileRepository) FindByHandle(ctx context.Context, handle string)
 	if err != nil {
 		return nil, userProfileError(err)
 	}
-	return newUserProfile(row.UserID, row.Handle, row.CreatedAt, row.UpdatedAt), nil
+	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
+}
+
+// SetAvatar replaces the user's avatar id; nil removes it.
+func (r *UserProfileRepository) SetAvatar(ctx context.Context, userID string, avatarID *string) (*domain.UserProfile, error) {
+	row, err := r.queries.SetUserProfileAvatar(ctx, sqlc.SetUserProfileAvatarParams{
+		UserID:   userID,
+		AvatarID: nullableText(avatarID),
+	})
+	if err != nil {
+		return nil, userProfileError(err)
+	}
+	return newUserProfile(row.UserID, row.Handle, row.AvatarID, row.CreatedAt, row.UpdatedAt), nil
 }
 
 func userProfileError(err error) error {
@@ -69,13 +81,22 @@ func userProfileError(err error) error {
 	return err
 }
 
-func newUserProfile(userID, handle string, createdAt, updatedAt pgtype.Timestamptz) *domain.UserProfile {
+func newUserProfile(userID, handle string, avatarID pgtype.Text, createdAt, updatedAt pgtype.Timestamptz) *domain.UserProfile {
 	return &domain.UserProfile{
 		UserID:    userID,
 		Handle:    handle,
+		AvatarID:  optionalText(avatarID),
 		CreatedAt: createdAt.Time,
 		UpdatedAt: updatedAt.Time,
 	}
+}
+
+func optionalText(value pgtype.Text) *string {
+	if !value.Valid {
+		return nil
+	}
+	text := value.String
+	return &text
 }
 
 // isForeignKeyConstraintError reports whether err is the foreign key violation

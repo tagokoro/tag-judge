@@ -13,8 +13,10 @@ var handlePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 // identifies them in URLs and API responses and is what pages show. The Google
 // account name and email stay in users and are never part of a profile.
 type UserProfile struct {
-	UserID    string
-	Handle    string
+	UserID string
+	Handle string
+	// AvatarID names the uploaded picture; nil shows the handle's first letter.
+	AvatarID  *string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

@@ -58,6 +58,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	avatarStorage, err := buildAvatarStorage(ctx, cfg)
+	if err != nil {
+		return err
+	}
 	googleProvider := oauth.NewGoogleProvider(
 		cfg.GoogleOAuthClientID,
 		cfg.GoogleOAuthSecret,
@@ -86,7 +90,7 @@ func run() error {
 	authUsecase := usecase.NewAuthUsecase(authRepo, googleProvider, cfg.SessionTTL)
 	oauthUsecase := usecase.NewOAuthUsecase(oauthRepo, cfg.PublicBaseURL+"/mcp")
 	groupUsecase := usecase.NewGroupUsecase(groupRepo)
-	userProfileUsecase := usecase.NewUserProfileUsecase(userProfileRepo)
+	userProfileUsecase := usecase.NewUserProfileUsecase(userProfileRepo, avatarStorage)
 	categoryUsecase := usecase.NewCategoryUsecase(categoryRepo, userProfileRepo)
 	libraryUsecase := usecase.NewLibraryUsecase(categoryRepo, libraryRepo)
 	libraryVersionUsecase := usecase.NewLibraryVersionUsecase(libraryUsecase, libraryVersionRepo)
@@ -195,4 +199,17 @@ func buildJudgeInfra(ctx context.Context, cfg config.Config) (repository.Artifac
 		"worker_instance_name", cfg.JudgeWorkerInstanceName,
 	)
 	return judgeinfra.NewS3SourceCodeStorage(awsConfig, cfg.JudgeStorageBucket, cfg.AWSEndpointURL), executionDispatcher, nil
+}
+
+// buildAvatarStorage keeps avatars in the judge artifact bucket when the AWS
+// judge infra is on, and on local disk otherwise, like the source code.
+func buildAvatarStorage(ctx context.Context, cfg config.Config) (repository.AvatarStorage, error) {
+	if !cfg.AWSJudgeInfraEnabled() {
+		return judgeinfra.NewFileAvatarStorage(cfg.SourceCodeRoot), nil
+	}
+	awsConfig, err := judgeinfra.LoadAWSConfig(ctx, cfg.AWSRegion, cfg.AWSEndpointURL)
+	if err != nil {
+		return nil, err
+	}
+	return judgeinfra.NewS3AvatarStorage(awsConfig, cfg.JudgeStorageBucket, cfg.AWSEndpointURL), nil
 }

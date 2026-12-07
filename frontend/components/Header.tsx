@@ -219,7 +219,7 @@ function UserMenu() {
         title={who}
         onClick={() => setOpen((value) => !value)}
       >
-        <Avatar name={actor.handle ?? "?"} />
+        <Avatar name={actor.handle ?? "?"} src={actor.avatarUrl} />
       </button>
       {open ? (
         <div className="user-menu-panel" role="menu">

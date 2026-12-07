@@ -14,7 +14,7 @@ import (
 const createUserProfile = `-- name: CreateUserProfile :one
 INSERT INTO user_profiles (user_id, handle)
 VALUES ((($1::text)::uuid), $2)
-RETURNING user_id::text AS user_id, handle, created_at, updated_at
+RETURNING user_id::text AS user_id, handle, avatar_id, created_at, updated_at
 `
 
 type CreateUserProfileParams struct {
@@ -25,6 +25,7 @@ type CreateUserProfileParams struct {
 type CreateUserProfileRow struct {
 	UserID    string             `json:"user_id"`
 	Handle    string             `json:"handle"`
+	AvatarID  pgtype.Text        `json:"avatar_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
@@ -35,6 +36,7 @@ func (q *Queries) CreateUserProfile(ctx context.Context, arg CreateUserProfilePa
 	err := row.Scan(
 		&i.UserID,
 		&i.Handle,
+		&i.AvatarID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -42,7 +44,7 @@ func (q *Queries) CreateUserProfile(ctx context.Context, arg CreateUserProfilePa
 }
 
 const getUserProfileByHandle = `-- name: GetUserProfileByHandle :one
-SELECT user_id::text AS user_id, handle, created_at, updated_at
+SELECT user_id::text AS user_id, handle, avatar_id, created_at, updated_at
 FROM user_profiles
 WHERE handle = $1
 `
@@ -50,6 +52,7 @@ WHERE handle = $1
 type GetUserProfileByHandleRow struct {
 	UserID    string             `json:"user_id"`
 	Handle    string             `json:"handle"`
+	AvatarID  pgtype.Text        `json:"avatar_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
@@ -60,6 +63,7 @@ func (q *Queries) GetUserProfileByHandle(ctx context.Context, handle string) (Ge
 	err := row.Scan(
 		&i.UserID,
 		&i.Handle,
+		&i.AvatarID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -67,7 +71,7 @@ func (q *Queries) GetUserProfileByHandle(ctx context.Context, handle string) (Ge
 }
 
 const getUserProfileByUserID = `-- name: GetUserProfileByUserID :one
-SELECT user_id::text AS user_id, handle, created_at, updated_at
+SELECT user_id::text AS user_id, handle, avatar_id, created_at, updated_at
 FROM user_profiles
 WHERE user_id = (($1::text)::uuid)
 `
@@ -75,6 +79,7 @@ WHERE user_id = (($1::text)::uuid)
 type GetUserProfileByUserIDRow struct {
 	UserID    string             `json:"user_id"`
 	Handle    string             `json:"handle"`
+	AvatarID  pgtype.Text        `json:"avatar_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
@@ -85,6 +90,40 @@ func (q *Queries) GetUserProfileByUserID(ctx context.Context, userID string) (Ge
 	err := row.Scan(
 		&i.UserID,
 		&i.Handle,
+		&i.AvatarID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setUserProfileAvatar = `-- name: SetUserProfileAvatar :one
+UPDATE user_profiles
+SET avatar_id = $1, updated_at = now()
+WHERE user_id = (($2::text)::uuid)
+RETURNING user_id::text AS user_id, handle, avatar_id, created_at, updated_at
+`
+
+type SetUserProfileAvatarParams struct {
+	AvatarID pgtype.Text `json:"avatar_id"`
+	UserID   string      `json:"user_id"`
+}
+
+type SetUserProfileAvatarRow struct {
+	UserID    string             `json:"user_id"`
+	Handle    string             `json:"handle"`
+	AvatarID  pgtype.Text        `json:"avatar_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) SetUserProfileAvatar(ctx context.Context, arg SetUserProfileAvatarParams) (SetUserProfileAvatarRow, error) {
+	row := q.db.QueryRow(ctx, setUserProfileAvatar, arg.AvatarID, arg.UserID)
+	var i SetUserProfileAvatarRow
+	err := row.Scan(
+		&i.UserID,
+		&i.Handle,
+		&i.AvatarID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

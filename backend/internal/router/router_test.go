@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -811,6 +814,7 @@ type testRouterOptions struct {
 	mcpSubmitWait time.Duration
 	categories    repository.CategoryRepository
 	profiles      *routerUserProfileRepository
+	avatars       *fakeAvatarStorage
 	libraries     *fakeLibraryRouterRepository
 	versions      *fakeLibraryVersionRouterRepository
 }
@@ -823,6 +827,7 @@ func newTestRouterOptions(groups repository.GroupRepository, submissions reposit
 		oauth:       newFakeOAuthRepository(),
 		categories:  newRouterCategoryRepository(),
 		profiles:    newRouterUserProfileRepository(),
+		avatars:     newFakeAvatarStorage(),
 		libraries:   libraries,
 		versions:    newFakeLibraryVersionRouterRepository(),
 	}
@@ -853,10 +858,10 @@ func newTestRouterWithHandlers(options *testRouterOptions) http.Handler {
 		)),
 		Groups:      handler.NewGroupHandler(usecase.NewGroupUsecase(options.groups)),
 		Submissions: handler.NewSubmissionHandler(submissionUsecase),
-		Me:          handler.NewMeHandler(usecase.NewUserProfileUsecase(options.profiles)),
+		Me:          handler.NewMeHandler(usecase.NewUserProfileUsecase(options.profiles, options.avatars)),
 		AuthHTTP:    handler.NewAuthHandler(authUsecase, false, "/"),
 		Auth:        appmiddleware.NewAuthMiddleware(authRepo, options.oauth, true).WithResourceMetadata(handler.ResourceMetadataURL(routerBaseURL)),
-		Profiles:    handler.NewUserProfileHandler(usecase.NewUserProfileUsecase(options.profiles)),
+		Profiles:    handler.NewUserProfileHandler(usecase.NewUserProfileUsecase(options.profiles, options.avatars)),
 		Categories:  handler.NewCategoryHandler(usecase.NewCategoryUsecase(options.categories, options.profiles)),
 		Libraries:   handler.NewLibraryHandler(usecase.NewLibraryUsecase(options.categories, options.libraries)),
 		LibraryVersions: handler.NewLibraryVersionHandler(usecase.NewLibraryVersionUsecase(
@@ -1229,6 +1234,8 @@ func TestProfileAndCategoryRoutesRequireAuth(t *testing.T) {
 		body   string
 	}{
 		{method: http.MethodPost, path: "/api/v1/me/profile", body: `{"handle":"seed-author"}`},
+		{method: http.MethodPut, path: "/api/v1/me/avatar", body: "image"},
+		{method: http.MethodDelete, path: "/api/v1/me/avatar"},
 		{method: http.MethodGet, path: "/api/v1/me/categories"},
 		{method: http.MethodPost, path: "/api/v1/me/libraries", body: `{"name":"UnionFind","category":"グラフ","visibility":"public"}`},
 		{method: http.MethodPatch, path: "/api/v1/categories/aaaaaaaaaaaaaaaaaaaa", body: `{"name":"グラフ"}`},
@@ -1257,7 +1264,7 @@ func TestCreateMyProfileRoute(t *testing.T) {
 	if res.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d: %s", res.Code, http.StatusCreated, res.Body.String())
 	}
-	if res.Body.String() != `{"data":{"handle":"alice"}}`+"\n" {
+	if res.Body.String() != `{"data":{"handle":"alice","avatar_url":null}}`+"\n" {
 		t.Fatalf("body = %s", res.Body.String())
 	}
 	if options.profiles.createParams.UserID != routerUserID {
@@ -1269,7 +1276,7 @@ func TestGetUserProfileRoute(t *testing.T) {
 	router := newTestRouter()
 	res := httptest.NewRecorder()
 	router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v1/users/seed-author", nil))
-	if res.Code != http.StatusOK || res.Body.String() != `{"data":{"handle":"seed-author"}}`+"\n" {
+	if res.Code != http.StatusOK || res.Body.String() != `{"data":{"handle":"seed-author","avatar_url":null}}`+"\n" {
 		t.Fatalf("GET /users/seed-author = %d %s", res.Code, res.Body.String())
 	}
 
@@ -1279,6 +1286,124 @@ func TestGetUserProfileRoute(t *testing.T) {
 		t.Fatalf("unknown handle status = %d, want 404", res.Code)
 	}
 	assertErrorCode(t, res, "USER_NOT_FOUND")
+}
+
+func TestMyAvatarRoutes(t *testing.T) {
+	options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{})
+	router := newTestRouterWithHandlers(options)
+
+	put := func() string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/me/avatar", bytes.NewReader(routerPNG(t, 40, 20)))
+		setAuth(req, "user")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		var body struct {
+			Data struct {
+				AvatarURL *string `json:"avatar_url"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil || res.Code != http.StatusOK || body.Data.AvatarURL == nil {
+			t.Fatalf("PUT /me/avatar = %d, url = %v, err = %v", res.Code, body.Data.AvatarURL, err)
+		}
+		return *body.Data.AvatarURL
+	}
+
+	first := put()
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, first, nil))
+	if res.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s", first, res.Code, res.Body.String())
+	}
+	for header, want := range map[string]string{
+		"Content-Type":           "image/png",
+		"X-Content-Type-Options": "nosniff",
+		"Cache-Control":          "public, max-age=31536000, immutable",
+	} {
+		if got := res.Header().Get(header); got != want {
+			t.Fatalf("%s = %q, want %q", header, got, want)
+		}
+	}
+	if !bytes.HasPrefix(res.Body.Bytes(), []byte("\x89PNG")) {
+		t.Fatalf("avatar body is not a PNG")
+	}
+
+	// A new picture gets a new URL, and the old one is gone.
+	second := put()
+	if second == first {
+		t.Fatalf("avatar URL did not change: %s", second)
+	}
+	res = httptest.NewRecorder()
+	router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, first, nil))
+	if res.Code != http.StatusNotFound {
+		t.Fatalf("old avatar status = %d, want 404", res.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/me/avatar", nil)
+	setAuth(req, "user")
+	res = httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusNoContent || options.profiles.profile.AvatarID != nil || len(options.avatars.objects) != 0 {
+		t.Fatalf("DELETE /me/avatar = %d, avatar = %v, objects = %d", res.Code, options.profiles.profile.AvatarID, len(options.avatars.objects))
+	}
+}
+
+func TestPutMyAvatarRouteRejects(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     []byte
+		noHandle bool
+		status   int
+		code     string
+	}{
+		{name: "not an image", body: []byte("<svg></svg>"), status: http.StatusBadRequest, code: "INVALID_AVATAR_IMAGE"},
+		{name: "over 1 MB", body: bytes.Repeat([]byte{0}, 1<<20+1), status: http.StatusBadRequest, code: "AVATAR_TOO_LARGE"},
+		{name: "no handle", body: routerPNG(t, 8, 8), noHandle: true, status: http.StatusConflict, code: "HANDLE_REQUIRED"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{})
+			if test.noHandle {
+				options.profiles.profile = nil
+			}
+			router := newTestRouterWithHandlers(options)
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/me/avatar", bytes.NewReader(test.body))
+			setAuth(req, "user")
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			if res.Code != test.status {
+				t.Fatalf("status = %d, want %d: %s", res.Code, test.status, res.Body.String())
+			}
+			assertErrorCode(t, res, test.code)
+			if len(options.avatars.objects) != 0 {
+				t.Fatalf("stored %d avatars", len(options.avatars.objects))
+			}
+		})
+	}
+}
+
+func TestGetAvatarRouteNotFound(t *testing.T) {
+	router := newTestRouter()
+	for _, path := range []string{
+		"/api/v1/avatars/0123456789abcdef0123456789abcdef",
+		"/api/v1/avatars/not-an-id",
+		"/api/v1/avatars/..%2Fsubmissions",
+	} {
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, path, nil))
+		if res.Code != http.StatusNotFound {
+			t.Fatalf("GET %s = %d, want 404", path, res.Code)
+		}
+	}
+}
+
+func routerPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
 }
 
 func TestRemovedCategoryWritesAreGone(t *testing.T) {
@@ -1844,6 +1969,42 @@ func (r *routerUserProfileRepository) FindByHandle(_ context.Context, handle str
 		return nil, apperror.NotFound("USER_NOT_FOUND", "user not found")
 	}
 	return r.profile, nil
+}
+
+func (r *routerUserProfileRepository) SetAvatar(_ context.Context, userID string, avatarID *string) (*domain.UserProfile, error) {
+	if r.profile == nil || r.profile.UserID != userID {
+		return nil, apperror.NotFound("USER_NOT_FOUND", "user not found")
+	}
+	updated := *r.profile
+	updated.AvatarID = avatarID
+	r.profile = &updated
+	return r.profile, nil
+}
+
+type fakeAvatarStorage struct {
+	objects map[string][]byte
+}
+
+func newFakeAvatarStorage() *fakeAvatarStorage {
+	return &fakeAvatarStorage{objects: map[string][]byte{}}
+}
+
+func (s *fakeAvatarStorage) PutAvatar(_ context.Context, avatarID string, png []byte) error {
+	s.objects[avatarID] = png
+	return nil
+}
+
+func (s *fakeAvatarStorage) GetAvatar(_ context.Context, avatarID string) (io.ReadCloser, error) {
+	png, ok := s.objects[avatarID]
+	if !ok {
+		return nil, apperror.NotFound("AVATAR_NOT_FOUND", "avatar not found")
+	}
+	return io.NopCloser(bytes.NewReader(png)), nil
+}
+
+func (s *fakeAvatarStorage) DeleteAvatar(_ context.Context, avatarID string) error {
+	delete(s.objects, avatarID)
+	return nil
 }
 
 type fakeLibraryRouterRepository struct {
