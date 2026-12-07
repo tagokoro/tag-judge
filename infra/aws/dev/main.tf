@@ -57,6 +57,7 @@ data "aws_secretsmanager_secret" "worker_db" {
 
 locals {
   name_prefix        = "${var.project_name}-${var.environment}"
+  worker_name        = "${local.name_prefix}-worker"
   bucket_name        = "${var.project_name}-${var.environment}-artifacts-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
   subnet_id          = coalesce(var.subnet_id, sort(data.aws_subnets.default.ids)[0])
   public_api_enabled = trimspace(var.api_domain_name == null ? "" : var.api_domain_name) != ""
@@ -222,6 +223,8 @@ resource "aws_instance" "judge_worker" {
   vpc_security_group_ids      = [aws_security_group.judge_worker.id]
   iam_instance_profile        = aws_iam_instance_profile.judge_worker.name
   associate_public_ip_address = true
+  # The worker powers itself off when idle; the API starts it on demand.
+  instance_initiated_shutdown_behavior = "stop"
 
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
     aws_region         = var.aws_region
@@ -235,6 +238,7 @@ resource "aws_instance" "judge_worker" {
     db_secret_arn      = data.aws_secretsmanager_secret.worker_db.arn
     service_env_script = file("${path.module}/scripts/configure_service_env.py")
     log_group_name     = aws_cloudwatch_log_group.worker.name
+    idle_seconds       = var.worker_idle_shutdown_seconds
   })
 
   user_data_replace_on_change = true
@@ -246,7 +250,7 @@ resource "aws_instance" "judge_worker" {
   }
 
   tags = {
-    Name        = "${local.name_prefix}-worker"
+    Name        = local.worker_name
     Project     = var.project_name
     Environment = var.environment
   }

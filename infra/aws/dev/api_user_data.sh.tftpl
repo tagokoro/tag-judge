@@ -78,6 +78,7 @@ Environment=PORT=8080
 Environment=AWS_DEFAULT_REGION=${aws_region}
 Environment=JUDGE_STORAGE_BUCKET=${bucket_name}
 Environment=JUDGE_SUBMISSIONS_QUEUE_NAME=${queue_name}
+Environment=JUDGE_WORKER_INSTANCE_NAME=${worker_name}
 Environment=DEV_HEADER_AUTH=${dev_header_auth}
 Environment=COOKIE_SECURE=${cookie_secure}
 %{ if frontend_enabled ~}

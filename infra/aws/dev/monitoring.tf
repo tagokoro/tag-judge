@@ -66,6 +66,7 @@ resource "aws_cloudwatch_metric_alarm" "api_status_check" {
   ok_actions          = local.alarm_actions
 }
 
+# The worker is stopped while idle, which reports no data.
 resource "aws_cloudwatch_metric_alarm" "worker_status_check" {
   alarm_name          = "${local.name_prefix}-worker-status-check"
   alarm_description   = "The judge worker EC2 instance failed a status check."
@@ -77,7 +78,7 @@ resource "aws_cloudwatch_metric_alarm" "worker_status_check" {
   evaluation_periods  = 2
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "breaching"
+  treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }
