@@ -769,6 +769,88 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /me/avatar:
+    put:
+      summary: Replace the caller's profile picture
+      description: |-
+        The body is the image file itself, at most 1 MB. Its format is read
+        from the bytes, not from Content-Type: PNG, JPEG, and WebP are
+        accepted, up to 4096x4096 pixels. The server crops the center to a
+        square and stores a 256x256 PNG without metadata, under a new
+        avatar_url. 400 INVALID_AVATAR_IMAGE for anything else; 400
+        AVATAR_TOO_LARGE over the size limits; 409 HANDLE_REQUIRED when the
+        caller has no handle.
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The profile with its new avatar_url
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Remove the caller's profile picture
+      description: The handle's first letter is shown again. Succeeds when there is no picture. 409 HANDLE_REQUIRED when the caller has no handle.
+      security:
+        - CookieAuth: []
+      responses:
+        "204":
+          description: Removed
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /avatars/{avatar_id}:
+    get:
+      summary: Get a profile picture
+      description: |-
+        Publicly readable; the path comes from a profile's avatar_url. Every
+        upload gets a new id, so a response never changes and is cached with
+        Cache-Control public, max-age=31536000, immutable.
+      parameters:
+        - name: avatar_id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32}$"
+      responses:
+        "200":
+          description: A 256x256 PNG
+          headers:
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/Error"
   /me/libraries:
     post:
       summary: Create a library under one of the caller's categories
@@ -1506,6 +1588,7 @@ components:
         - user_id
         - role
         - handle
+        - avatar_url
       properties:
         user_id:
           type: string
@@ -1517,6 +1600,9 @@ components:
         handle:
           type: [string, "null"]
           description: Null until the caller creates their handle.
+        avatar_url:
+          type: [string, "null"]
+          description: Path of the caller's picture; null shows the handle's first letter.
     MeResponse:
       type: object
       required: [data]
@@ -1803,10 +1889,13 @@ components:
           maxLength: 16
     UserProfile:
       type: object
-      required: [handle]
+      required: [handle, avatar_url]
       properties:
         handle:
           type: string
+        avatar_url:
+          type: [string, "null"]
+          description: Path of the user's picture (/api/v1/avatars/{avatar_id}); null shows the handle's first letter.
     UserProfileResponse:
       type: object
       required: [data]

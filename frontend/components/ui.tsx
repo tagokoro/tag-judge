@@ -148,14 +148,20 @@ export function ErrorNote({ error }: { error: string | null }) {
 }
 
 /**
- * The first letter of a handle in a light blue circle: the avatar until
- * uploads exist. Decorative: the handle is always given beside it or in the
- * label of the control that holds it.
+ * The user's uploaded picture, or the first letter of their handle in a light
+ * blue circle when they have none. Decorative: the handle is always given
+ * beside it or in the label of the control that holds it.
  */
-export function Avatar({ name, large = false }: { name: string; large?: boolean }) {
+export function Avatar({ name, src = null, large = false }: { name: string; src?: string | null; large?: boolean }) {
+  const className = large ? "user-avatar avatar-lg" : "user-avatar";
+  if (src) {
+    // The server already serves a 256px PNG, so next/image would add nothing.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className={className} src={src} alt="" aria-hidden="true" />;
+  }
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
   return (
-    <span className={large ? "user-avatar avatar-lg" : "user-avatar"} aria-hidden="true">
+    <span className={className} aria-hidden="true">
       {initial}
     </span>
   );

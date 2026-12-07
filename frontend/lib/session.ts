@@ -31,6 +31,7 @@ export interface Actor {
   source: "cookie" | "dev";
   /** Null until the user registers a handle (and while a dev user's is loading). */
   handle: string | null;
+  avatarUrl: string | null;
 }
 
 export function actorOf(state: SessionState): Actor | null {
@@ -40,6 +41,7 @@ export function actorOf(state: SessionState): Actor | null {
       role: state.session.role,
       source: "cookie",
       handle: state.session.handle,
+      avatarUrl: state.session.avatar_url,
     };
   }
   if (state.devEnabled) {
@@ -50,6 +52,7 @@ export function actorOf(state: SessionState): Actor | null {
       role: state.devUser.role,
       source: "dev",
       handle: me?.handle ?? null,
+      avatarUrl: me?.avatar_url ?? null,
     };
   }
   return null;

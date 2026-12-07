@@ -27,6 +27,23 @@ resource "aws_iam_role_policy" "api" {
         Resource = "${aws_s3_bucket.artifacts.arn}/*"
       },
       {
+        # The API serves avatars and deletes replaced ones. Only avatars/:
+        # submissions and test cases stay write-only for the API.
+        Sid      = "ManageAvatars"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.artifacts.arn}/avatars/*"
+      },
+      {
+        # Without ListBucket, S3 answers a missing key with 403 instead of
+        # NoSuchKey, and a removed avatar would be a 500 instead of a 404.
+        # A prefix condition would not help: GetObject carries no s3:prefix.
+        Sid      = "FindAvatars"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = aws_s3_bucket.artifacts.arn
+      },
+      {
         Sid      = "DispatchJobs"
         Effect   = "Allow"
         Action   = ["sqs:GetQueueUrl", "sqs:GetQueueAttributes", "sqs:SendMessage"]

@@ -248,6 +248,24 @@ test("createJudgeClient builds the profile and category endpoints", async () => 
   assert.deepEqual(JSON.parse(calls[0].init.body), { handle: "alice" });
 });
 
+test("createJudgeClient sends an avatar as the raw request body", async () => {
+  const { calls, fake } = recorder((url, init) =>
+    init.method === "DELETE" ? jsonResponse(204) : jsonResponse(200, { data: {} }),
+  );
+  const client = createJudgeClient(() => null, fake);
+  const file = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+
+  await client.uploadAvatar(file);
+  await client.deleteAvatar();
+  assert.deepEqual(
+    calls.map((call) => `${call.init.method ?? "GET"} ${call.url}`),
+    ["PUT /api/v1/me/avatar", "DELETE /api/v1/me/avatar"],
+  );
+  assert.equal(calls[0].init.body, file);
+  // The browser derives Content-Type from the Blob; JSON must not be forced.
+  assert.equal(calls[0].init.headers["Content-Type"], undefined);
+});
+
 test("createJudgeClient uses the dev-header provider on every request", async () => {
   const { calls, fake } = recorder(jsonResponse(200, { data: {} }));
   const client = createJudgeClient(

@@ -27,7 +27,7 @@ export function UserView({ initial }: { initial: { profile: UserProfile; categor
   return (
     <div className="page page-card">
       <section className="section profile-head">
-        <Avatar name={profile.handle} large />
+        <Avatar name={profile.handle} src={profile.avatar_url} large />
         <div className="profile-name">
           <h1>@{profile.handle}</h1>
         </div>

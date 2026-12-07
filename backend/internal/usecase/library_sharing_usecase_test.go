@@ -89,6 +89,7 @@ func hiddenCategory() map[string]*domain.Category {
 type fakeUserProfileRepository struct {
 	createParams *repository.CreateUserProfileParams
 	createErr    error
+	setAvatarErr error
 	profile      *domain.UserProfile
 }
 
@@ -111,6 +112,19 @@ func (r *fakeUserProfileRepository) FindByHandle(_ context.Context, handle strin
 	if r.profile == nil || r.profile.Handle != handle {
 		return nil, apperror.NotFound("USER_NOT_FOUND", "user not found")
 	}
+	return r.profile, nil
+}
+
+func (r *fakeUserProfileRepository) SetAvatar(_ context.Context, userID string, avatarID *string) (*domain.UserProfile, error) {
+	if r.setAvatarErr != nil {
+		return nil, r.setAvatarErr
+	}
+	if r.profile == nil || r.profile.UserID != userID {
+		return nil, apperror.NotFound("USER_NOT_FOUND", "user not found")
+	}
+	updated := *r.profile
+	updated.AvatarID = avatarID
+	r.profile = &updated
 	return r.profile, nil
 }
 
@@ -137,7 +151,7 @@ func assertAppError(t *testing.T, err error, wantSentinel error, wantCode, wantM
 
 func TestCreateMyProfile(t *testing.T) {
 	profiles := &fakeUserProfileRepository{}
-	use := usecase.NewUserProfileUsecase(profiles)
+	use := usecase.NewUserProfileUsecase(profiles, nil)
 	profile, err := use.CreateMine(context.Background(), authorActor(), "seed-author")
 	if err != nil {
 		t.Fatalf("CreateMine: %v", err)
@@ -152,7 +166,7 @@ func TestCreateMyProfile(t *testing.T) {
 
 func TestCreateMyProfileRejectsInput(t *testing.T) {
 	profiles := &fakeUserProfileRepository{}
-	use := usecase.NewUserProfileUsecase(profiles)
+	use := usecase.NewUserProfileUsecase(profiles, nil)
 	for _, handle := range []string{"A", "-ab", "a--b", "a", strings.Repeat("a", 17), "", "seed_author", "Seed"} {
 		_, err := use.CreateMine(context.Background(), authorActor(), handle)
 		assertAppError(t, err, apperror.ErrInvalidInput, "INVALID_HANDLE", "handle must be 2-16 lowercase letters, digits, or single hyphens")
@@ -165,7 +179,7 @@ func TestCreateMyProfileRejectsInput(t *testing.T) {
 }
 
 func TestFindMyProfileWithoutHandle(t *testing.T) {
-	use := usecase.NewUserProfileUsecase(&fakeUserProfileRepository{})
+	use := usecase.NewUserProfileUsecase(&fakeUserProfileRepository{}, nil)
 	profile, err := use.FindMine(context.Background(), authorActor())
 	if err != nil || profile != nil {
 		t.Fatalf("FindMine = %+v, %v; want nil, nil", profile, err)

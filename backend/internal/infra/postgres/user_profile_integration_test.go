@@ -45,4 +45,16 @@ VALUES ('00000000-0000-4000-8000-000000000001', 'test', 'alice', 'Alice Google',
 	}
 	_, err = repo.FindByUserID(ctx, "00000000-0000-4000-8000-000000000002")
 	assertAppError(t, err, apperror.ErrNotFound, "USER_NOT_FOUND", "user not found")
+
+	avatarID := "0123456789abcdef0123456789abcdef"
+	profile, err = repo.SetAvatar(ctx, "00000000-0000-4000-8000-000000000001", &avatarID)
+	if err != nil || profile.AvatarID == nil || *profile.AvatarID != avatarID {
+		t.Fatalf("SetAvatar = %+v, %v", profile, err)
+	}
+	profile, err = repo.SetAvatar(ctx, "00000000-0000-4000-8000-000000000001", nil)
+	if err != nil || profile.AvatarID != nil {
+		t.Fatalf("SetAvatar(nil) = %+v, %v", profile, err)
+	}
+	_, err = repo.SetAvatar(ctx, "00000000-0000-4000-8000-000000000002", &avatarID)
+	assertAppError(t, err, apperror.ErrNotFound, "USER_NOT_FOUND", "user not found")
 }

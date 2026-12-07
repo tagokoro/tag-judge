@@ -167,6 +167,9 @@ export interface JudgeClient {
   /** Registers the caller's handle, once. */
   createProfile(input: CreateProfileInput): Promise<UserProfile>;
   getUser(handle: string): Promise<UserProfile>;
+  /** Replace the caller's picture with an image file (PNG, JPEG, or WebP, up to 1 MB). */
+  uploadAvatar(file: Blob): Promise<UserProfile>;
+  deleteAvatar(): Promise<void>;
   /** Every category the caller owns, including ones others cannot see. */
   listMyCategories(): Promise<Category[]>;
   listCategories(handle: string): Promise<Category[]>;
@@ -228,6 +231,9 @@ export function createJudgeClient(
     logout: () => call<void>("/auth/logout", { method: "POST" }),
     createProfile: (input) => call<UserProfile>("/me/profile", { method: "POST", json: input }),
     getUser: (handle) => call<UserProfile>(`/users/${segment(handle)}`),
+    // The file itself is the body; the server reads its format from the bytes.
+    uploadAvatar: (file) => call<UserProfile>("/me/avatar", { method: "PUT", body: file }),
+    deleteAvatar: () => call<void>("/me/avatar", { method: "DELETE" }),
     listMyCategories: () => call<Category[]>("/me/categories"),
     listCategories: (handle) => call<Category[]>(list(`/users/${segment(handle)}/categories`)),
     getCategory: (categoryId) => call<Category>(categoryBase(categoryId)),

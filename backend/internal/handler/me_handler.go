@@ -34,13 +34,16 @@ func (h *MeHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	if profile != nil {
 		response.Handle = &profile.Handle
+		response.AvatarURL = avatarURL(profile.AvatarID)
 	}
 	writeJSON(w, http.StatusOK, response)
 }
 
-// Handle is null until the user creates it.
+// Handle is null until the user creates it, and AvatarURL until they upload
+// a picture.
 type meResponse struct {
-	UserID string  `json:"user_id"`
-	Role   string  `json:"role"`
-	Handle *string `json:"handle"`
+	UserID    string  `json:"user_id"`
+	Role      string  `json:"role"`
+	Handle    *string `json:"handle"`
+	AvatarURL *string `json:"avatar_url"`
 }

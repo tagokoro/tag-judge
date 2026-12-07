@@ -416,6 +416,10 @@ code {
   font-size: 0.8rem;
 }
 
+img.user-avatar {
+  object-fit: cover;
+}
+
 .user-button .user-avatar {
   width: 2.25rem;
   height: 2.25rem;
@@ -930,6 +934,18 @@ textarea.code-input {
   width: 72px;
   height: 72px;
   font-size: 1.9rem;
+}
+
+.avatar-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.avatar-settings .field {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .profile-name {

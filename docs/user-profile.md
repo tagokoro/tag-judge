@@ -61,7 +61,7 @@ CREATE TABLE user_profiles (
 | `/users/{handle}/categories/{id}` | カテゴリのページ（[ライブラリ共有 仕様](library-sharing.md#画面と-url)） | Server Component |
 | `/users/{handle}/libraries/{id}` | Library のページ（同上） | Server Component |
 | `/signup` | ハンドルの登録（登録専用。ハンドルがない人だけ） | クライアント（ログイン必須） |
-| `/settings/profile` | ハンドルの表示、外部リンクの編集（第 2 段階）。ハンドルがなければ `/signup` へ転送 | クライアント（ログイン必須） |
+| `/settings/profile` | プロフィール画像の変更、外部リンクの編集（第 2 段階）。ハンドルがなければ `/signup` へ転送 | クライアント（ログイン必須） |
 | `/me` | ハンドルがあれば `/users/{handle}` へ、なければ `/signup` へ転送 | クライアント |
 
 - `/me/problems` と `/me/submissions` は今のまま残す。
@@ -108,7 +108,7 @@ CREATE TABLE user_profiles (
 
 ### 設定ページ `/settings/profile`
 
-- ハンドルがある場合、ハンドルは変更できない値として表示だけする。
+- ハンドルは変更できないので、設定ページには出さない（プロフィールページとユーザーメニューで分かる）。プロフィール画像のアップロードと削除だけを置く。
 - 外部リンク（第 2 段階）は、サービスごとに URL の前半（例：`https://atcoder.jp/users/`）を入力欄の前に出し、完成する URL が分かるようにする。「保存」で `PATCH /me/profile` を呼ぶ。
 - フォームを `<form>` にして Enter キーで送信できるようにするのは、全ページまとめて #53 で行う。
 
@@ -130,11 +130,14 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 ## アバター
 
 - 第 1 段階：ハンドルの先頭 1 文字を大文字にして、水色の丸の中に出す（ヘッダーの今の `.user-avatar` と同じ部品を使う）。読み上げではハンドルと重複するので `aria-hidden` にする。
-- 第 2 段階（別の PR）：TagJudge に画像をアップロードできるようにする。
-  - 受け付ける画像は PNG / JPEG / WebP で、1 MB まで。
-  - サーバーで画像として読み込み直し、256×256 の PNG に変換して保存する。EXIF などのメタデータを消し、画像に見せかけた別のファイルも防ぐ。
-  - 保存先は今ある S3 / LocalStack の `avatars/` 以下。Go の API から `Content-Type: image/png` と `X-Content-Type-Options: nosniff` を付けて配信する。
-  - アップロードしていないユーザーには、第 1 段階と同じく頭文字を出す。
+- 第 2 段階：TagJudge に画像をアップロードできるようにする。
+  - 受け付ける画像は PNG / JPEG / WebP で、1 MB まで、縦横 4096 ピクセルまで。形式は `Content-Type` ではなく中身で判定する。
+  - サーバーで画像として読み込み直し、中央を正方形に切り取って 256×256 の PNG に変換して保存する。EXIF などのメタデータを消し、画像に見せかけた別のファイルも防ぐ。大きさは展開する前に確かめる。
+  - 保存のたびに新しいランダムな ID（32 桁の hex、`user_profiles.avatar_id`）を付け、今ある S3 / LocalStack のバケットの `avatars/{avatar_id}.png` に置く。AWS を使わないときは `SOURCE_CODE_ROOT` 以下の同じパスに置く。
+  - Go の API が `/api/v1/avatars/{avatar_id}` で配信する。`Content-Type: image/png`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'` を付ける。画像を変えると URL も変わるので、`Cache-Control: public, max-age=31536000, immutable` にする。
+  - 差し替えと削除では、プロフィールを更新してから古いオブジェクトを消す。消すのに失敗してもログだけ出す（残っても害はない）。
+  - `GET /me` と `GET /users/{handle}` が `avatar_url`（なければ `null`）を返す。アップロードしていないユーザーには、第 1 段階と同じく頭文字を出す。
+  - 設定ページ `/settings/profile` の「プロフィール画像」で変える。画像を選ぶか「画像を削除」を押すと、まずプレビューに出し、「更新」で保存する（「取り消す」で元に戻す）。
 
 ## ユーザーメニュー
 
@@ -168,8 +171,11 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 
 | メソッド | パス | 認証 | 内容 |
 | --- | --- | --- | --- |
-| GET | `/me` | 必須 | `user_id`, `role`, `handle`（ハンドルがなければ `null`） |
+| GET | `/me` | 必須 | `user_id`, `role`, `handle`（ハンドルがなければ `null`）, `avatar_url`（画像がなければ `null`） |
 | POST | `/me/profile` | 必須 | `{ "handle": "..." }` でハンドルを作る。既にあれば 409 `HANDLE_ALREADY_SET`、他人が使っていれば 409 `HANDLE_TAKEN` |
+| PUT | `/me/avatar` | 必須 | 本文に画像ファイルをそのまま送り、プロフィール画像を変える。形式が違えば 400 `INVALID_AVATAR_IMAGE`、大きすぎれば 400 `AVATAR_TOO_LARGE`、ハンドルがなければ 409 `HANDLE_REQUIRED` |
+| DELETE | `/me/avatar` | 必須 | プロフィール画像を消して頭文字に戻す（204）。画像がなくても成功 |
+| GET | `/avatars/{avatar_id}` | 不要 | プロフィール画像（256×256 の PNG） |
 | PATCH | `/me/profile` | 必須 | 外部リンクを変える（第 2 段階）。ハンドルがなければ 409 `HANDLE_REQUIRED` |
 | GET | `/users/{handle}` | 不要 | プロフィール（第 2 段階で `library_count`, `problem_count`, 外部リンクを足す） |
 | GET | `/users/{handle}/libraries` | 不要 | カテゴリをまたぐ Library の一覧。`category`（カテゴリの ID）, `limit`, `offset` |
@@ -197,4 +203,4 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 
 ## 対象外
 
-ハンドルの変更（とそのリダイレクト）、Library の削除、フォロー、アクティビティの表示、プロフィールの自己紹介文。
+ハンドルの変更（とそのリダイレクト）、Library の削除、フォロー、アクティビティの表示、プロフィールの自己紹介文、プロフィール画像の切り取り位置の指定、JPEG の EXIF にある回転（Orientation）の反映（スマホの写真が横向きになることがある）。
