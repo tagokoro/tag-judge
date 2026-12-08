@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/tagokoro/tag-judge/backend/internal/apperror"
 	"github.com/tagokoro/tag-judge/backend/internal/auth"
@@ -18,6 +19,8 @@ type UserContentUsecase struct {
 	categories repository.CategoryRepository
 	libraries  repository.LibraryRepository
 	problems   repository.ProblemRepository
+	activity   repository.ActivityRepository
+	now        func() time.Time
 }
 
 func NewUserContentUsecase(
@@ -25,8 +28,32 @@ func NewUserContentUsecase(
 	categories repository.CategoryRepository,
 	libraries repository.LibraryRepository,
 	problems repository.ProblemRepository,
+	activity repository.ActivityRepository,
 ) *UserContentUsecase {
-	return &UserContentUsecase{profiles: profiles, categories: categories, libraries: libraries, problems: problems}
+	return &UserContentUsecase{
+		profiles:   profiles,
+		categories: categories,
+		libraries:  libraries,
+		problems:   problems,
+		activity:   activity,
+		now:        time.Now,
+	}
+}
+
+// Activity is the user's heatmap for the past year, counted as the actor
+// sees it: the user themself counts everything, everyone else only public
+// libraries, problems, and submissions.
+func (u *UserContentUsecase) Activity(ctx context.Context, actor auth.Actor, handle string) (*domain.Activity, error) {
+	profile, err := u.profiles.FindByHandle(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
+	from, to := domain.ActivityRange(u.now())
+	days, err := u.activity.ListDays(ctx, profile.UserID, from, isProfileOwner(actor, *profile))
+	if err != nil {
+		return nil, err
+	}
+	return &domain.Activity{From: from, To: to, Days: days}, nil
 }
 
 // UserCounts are the tab counts of a profile page, as the viewer sees them.

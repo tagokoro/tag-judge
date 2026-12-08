@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/tagokoro/tag-judge/backend/internal/apperror"
 	"github.com/tagokoro/tag-judge/backend/internal/auth"
@@ -33,10 +34,41 @@ func (r *contentProblemRepository) CountCreatedBy(_ context.Context, _ string, i
 	return 1, nil
 }
 
+type contentActivityRepository struct {
+	userID         string
+	since          time.Time
+	includePrivate bool
+}
+
+func (r *contentActivityRepository) ListDays(_ context.Context, userID string, since time.Time, includePrivate bool) ([]domain.ActivityDay, error) {
+	r.userID, r.since, r.includePrivate = userID, since, includePrivate
+	return []domain.ActivityDay{}, nil
+}
+
+func TestUserContentActivity(t *testing.T) {
+	activity := &contentActivityRepository{}
+	use := usecase.NewUserContentUsecase(authorProfiles(), &fakeCategoryRepository{}, &fakeLibraryRepository{}, &contentProblemRepository{}, activity)
+
+	got, err := use.Activity(context.Background(), authorActor(), "seed-author")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := domain.ActivityRange(time.Now())
+	if !got.From.Equal(from) || !got.To.Equal(to) || !activity.since.Equal(from) || activity.userID != authorUserID || !activity.includePrivate {
+		t.Fatalf("owner activity = %+v, repository saw %+v", got, activity)
+	}
+	if _, err := use.Activity(context.Background(), adminActor(), "seed-author"); err != nil || activity.includePrivate {
+		t.Fatalf("visitor err = %v, includePrivate = %v", err, activity.includePrivate)
+	}
+	if _, err := use.Activity(context.Background(), auth.Actor{}, "nobody"); !errors.Is(err, apperror.ErrNotFound) {
+		t.Fatalf("unknown handle err = %v", err)
+	}
+}
+
 func newContentUsecase() (*usecase.UserContentUsecase, *fakeLibraryRepository, *contentProblemRepository) {
 	libraries := &fakeLibraryRepository{ownerLibraries: []domain.Library{{PublicID: libID}}}
 	problems := &contentProblemRepository{}
-	return usecase.NewUserContentUsecase(authorProfiles(), &fakeCategoryRepository{}, libraries, problems), libraries, problems
+	return usecase.NewUserContentUsecase(authorProfiles(), &fakeCategoryRepository{}, libraries, problems, &contentActivityRepository{}), libraries, problems
 }
 
 func TestUserContentCountsWhatTheViewerMaySee(t *testing.T) {

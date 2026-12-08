@@ -96,6 +96,23 @@ CREATE TABLE user_profiles (
 
 - 中身が 0 件のときは「まだライブラリがありません。」「まだ問題がありません。」とだけ出す。本人にも他人にも同じ文にし、作成への案内は付けない（Libraries タブの「Library を作成」ボタンは本人に出す）。
 
+#### 活動のヒートマップ
+
+Overview の一番上に、GitHub の Contributions のような過去 1 年の活動を出す。
+
+- 1 マスが 1 日。列が週（日曜が上）で、今日を含む週を右端に 53 週ぶん並べる。日付の区切りは日本時間。
+- 数える活動は 3 種類で、色は合計で塗る（その人の一番多い日を 4 として 4 段階）。内訳はマスに合わせると下に出る（例：「2026-12-08: Library 2・AC 3」）。
+
+| 種類 | 数え方 |
+| --- | --- |
+| Library | 自分の Library にコードを上げた回数（作成時の最初のコードも含む） |
+| 問題 | 作った問題の数 |
+| AC | その日に AC した問題の数。同じ問題を同じ日に何度 AC しても 1 |
+
+- 本人はすべてを数える。他人には public な Library・問題と、公開された提出（`is_public`）の AC だけを数える。
+- スマホ幅では、ヒートマップだけを横スクロールにし、最初は最新の週を見せる。
+- API は `GET /users/{handle}/activity`。活動のあった日だけを返す。
+
 #### Libraries タブ
 
 - 上部にカテゴリの絞り込みを横並びのボタンで出す（`すべて` + 閲覧者が見られるカテゴリ）。選択中のボタンに `aria-current="page"` を付ける。
@@ -183,6 +200,7 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 | PATCH | `/me/profile` | 必須 | 外部リンク（`atcoder` / `x` / `github`）を変える。ハンドルがなければ 409 `HANDLE_REQUIRED` |
 | GET | `/users/{handle}` | 不要 | プロフィール（`external_links` を含む）と、タブの件数 `library_count`, `problem_count` |
 | GET | `/users/{handle}/libraries` | 不要 | カテゴリをまたぐ Library の一覧。`category`（カテゴリの ID）, `limit`, `offset` |
+| GET | `/users/{handle}/activity` | 不要 | 過去 1 年の日ごとの活動（Library のコード、作った問題、AC した問題）。閲覧者が見られるものだけを数える |
 | GET | `/users/{handle}/problems` | 不要 | そのユーザーが作った Problem の一覧。`limit`, `offset` |
 
 - カテゴリと Library の API は [ライブラリ共有 仕様](library-sharing.md#api) を参照。

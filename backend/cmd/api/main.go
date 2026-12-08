@@ -92,7 +92,7 @@ func run() error {
 	groupUsecase := usecase.NewGroupUsecase(groupRepo)
 	userProfileUsecase := usecase.NewUserProfileUsecase(userProfileRepo, avatarStorage)
 	categoryUsecase := usecase.NewCategoryUsecase(categoryRepo, userProfileRepo)
-	userContentUsecase := usecase.NewUserContentUsecase(userProfileRepo, categoryRepo, libraryRepo, problemRepo)
+	userContentUsecase := usecase.NewUserContentUsecase(userProfileRepo, categoryRepo, libraryRepo, problemRepo, postgres.NewActivityRepository(db))
 	libraryUsecase := usecase.NewLibraryUsecase(categoryRepo, libraryRepo)
 	libraryVersionUsecase := usecase.NewLibraryVersionUsecase(libraryUsecase, libraryVersionRepo)
 
