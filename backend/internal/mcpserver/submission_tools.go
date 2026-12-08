@@ -12,7 +12,7 @@ import (
 type submitCodeInput struct {
 	ProblemID int64 `json:"problem_id"`
 	// Language is optional so that clients written before Rust keep working.
-	Language   string `json:"language,omitempty" jsonschema:"python (Python 3, the default) or rust (Rust 2021 with AtCoder's crates such as proconio and ac-library-rs)"`
+	Language   string `json:"language,omitempty" jsonschema:"python (Python 3, the default), rust (Rust 2021 with AtCoder's crates such as proconio and ac-library-rs) or cpp (GNU C++20 with AtCoder Library)"`
 	SourceCode string `json:"source_code" jsonschema:"the program, which reads standard input and writes standard output"`
 }
 
@@ -44,7 +44,7 @@ type submissionOutput struct {
 func addSubmissionTools(server *mcp.Server, deps Deps) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "submit_code",
-		Description: "Submit Python 3 or Rust code to a problem and wait briefly for the verdict. " +
+		Description: "Submit Python 3, Rust or C++ code to a problem and wait briefly for the verdict. " +
 			"If judging takes longer, the result has judged=false; call get_submission with its id later.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in submitCodeInput) (*mcp.CallToolResult, submissionOutput, error) {
 		actor := actorFromContext(ctx)

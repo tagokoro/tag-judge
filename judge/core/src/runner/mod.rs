@@ -1,3 +1,4 @@
+pub mod cpp;
 pub mod direct;
 pub mod isolate;
 pub mod rust;
@@ -38,7 +39,7 @@ pub struct ExecutionOutput {
 }
 
 /// A submission made ready to run: the Python source written out, or the
-/// binary compiled from Rust source. The file is removed with the program.
+/// binary compiled from Rust or C++ source. The file is removed with the program.
 pub struct Program {
     language: Language,
     path: PathBuf,
@@ -91,6 +92,7 @@ fn source_file_name(language: Language) -> &'static str {
     match language {
         Language::Python => "main.py",
         Language::Rust => "main.rs",
+        Language::Cpp => "main.cpp",
     }
 }
 

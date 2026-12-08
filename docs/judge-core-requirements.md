@@ -23,7 +23,7 @@ judge-core
 
 ### 対応範囲
 
-- 言語は Python と Rust（Rust は追加済み。下記「Rust 対応」を参照）
+- 言語は Python・Rust・C++（Rust と C++ は追加済み。下記「Rust 対応」「C++ 対応」を参照）
 - 標準入力 / 標準出力の通常問題のみ
 - 複数テストケース対応
 - 1ケースごとの実行時間制限
@@ -41,7 +41,7 @@ CE  : Compilation Error
 IE  : Internal Error
 ```
 
-`CE` は Rust のコンパイル失敗（とコンパイルの時間超過）に使う。ケースは 1 つも実行せず、`message` にコンパイラ出力（最大 64 KiB）を入れる。  
+`CE` は Rust・C++ のコンパイル失敗（とコンパイルの時間超過）に使う。ケースは 1 つも実行せず、`message` にコンパイラ出力（最大 64 KiB）を入れる。  
 Python の構文エラーや例外は `RE` として扱う。
 
 ### Rust 対応
@@ -49,6 +49,12 @@ Python の構文エラーや例外は `RE` として扱う。
 - `Runner::compile` で提出ごとに 1 回だけ準備し（Python はソースを書き出すだけ、Rust は `rustc` でビルド）、できた `Program` を全ケースで `Runner::run` する
 - `rustc --edition=2021 -C opt-level=3`。同梱クレートは `judge/rust-env/build.sh` の出力（`JUDGE_RUST_ENV_DIR`）を `--extern` で渡す
 - isolate ではコンパイルも box 内で行う（toolchain と同梱クレートだけを読み取り専用でマウント）
+
+### C++ 対応
+
+- Rust と同じく `Runner::compile` で 1 回だけ `g++ -std=gnu++20 -O2` でビルドし、できたバイナリを全ケースで実行する
+- コンパイラは `JUDGE_CXX`（既定 `g++`）、追加の include は `JUDGE_CXX_INCLUDE_DIR`。AtCoder Library は worker では `/usr/local/include/atcoder` に置く
+- isolate ではコンパイルも box 内で行う。g++ は `/usr` 以下にあり、box は `/usr` をマウントするので追加のマウントは要らない
 
 ## 3. 入力仕様
 
@@ -64,7 +70,7 @@ JudgeRequest
 
 | フィールド | 必須 | 説明 |
 | --- | --- | --- |
-| `language` | yes | `python` または `rust` |
+| `language` | yes | `python`・`rust`・`cpp` のいずれか |
 | `sourceCode` | yes | 実行対象の提出コード |
 | `timeLimitMs` | yes | 1ケースあたりの制限時間 |
 | `testCases` | yes | 入力と期待出力の配列。1件以上 |

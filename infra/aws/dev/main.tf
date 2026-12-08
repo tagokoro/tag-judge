@@ -235,6 +235,7 @@ resource "aws_instance" "judge_worker" {
     worker_user        = var.worker_user
     rust_toolchain     = var.rust_toolchain
     isolate_git_ref    = var.isolate_git_ref
+    ac_library_git_ref = var.ac_library_git_ref
     db_secret_arn      = data.aws_secretsmanager_secret.worker_db.arn
     service_env_script = file("${path.module}/scripts/configure_service_env.py")
     log_group_name     = aws_cloudwatch_log_group.worker.name

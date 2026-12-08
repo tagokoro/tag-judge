@@ -2,7 +2,7 @@ use std::{collections::HashMap, future::Future, pin::Pin};
 
 use judge_core::{
     models::{Language, Verdict},
-    runner::direct::DirectRunner,
+    runner::{cpp::CppToolchain, direct::DirectRunner},
 };
 use judge_worker::{
     mock_sqs::MockSqs,
@@ -313,6 +313,75 @@ async fn rust_compile_error_scores_zero_and_keeps_compiler_message() {
 
     let runner = direct_runner();
     let result = process_job_with_runner(rust_job, &store, &runner).await;
+
+    assert_eq!(result.result.verdict, Verdict::CE);
+    assert_eq!(result.score, 0);
+    assert!(result.result.case_results.is_empty());
+    assert!(result.result.message.unwrap().contains("oops"));
+}
+
+fn cxx_available() -> bool {
+    std::process::Command::new(CppToolchain::from_env().cxx())
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+#[tokio::test]
+async fn cpp_job_is_compiled_once_and_scored() {
+    if !cxx_available() {
+        eprintln!("skipped: C++ compiler is unavailable");
+        return;
+    }
+    let store = MemoryArtifactStore::new(vec![
+        (
+            "submissions/sub_cpp_ac/main.cpp",
+            include_str!("../examples/submissions/sub_cpp_ac/main.cpp"),
+        ),
+        (
+            "problems/echo/testcases.json",
+            include_str!("../examples/problems/echo/testcases.json"),
+        ),
+    ]);
+    let mut cpp_job = job(
+        "sub_cpp_ac",
+        "submissions/sub_cpp_ac/main.cpp",
+        "problems/echo/testcases.json",
+        1_000,
+    );
+    cpp_job.language = Language::Cpp;
+
+    let runner = direct_runner();
+    let result = process_job_with_runner(cpp_job, &store, &runner).await;
+
+    assert_eq!(result.result.verdict, Verdict::AC, "{:?}", result);
+    assert_eq!(result.score, 2);
+}
+
+#[tokio::test]
+async fn cpp_compile_error_scores_zero_and_keeps_compiler_message() {
+    if !cxx_available() {
+        eprintln!("skipped: C++ compiler is unavailable");
+        return;
+    }
+    let store = MemoryArtifactStore::new(vec![
+        ("submissions/sub_cpp_ce/main.cpp", "int main() { oops }"),
+        (
+            "problems/echo/testcases.json",
+            include_str!("../examples/problems/echo/testcases.json"),
+        ),
+    ]);
+    let mut cpp_job = job(
+        "sub_cpp_ce",
+        "submissions/sub_cpp_ce/main.cpp",
+        "problems/echo/testcases.json",
+        1_000,
+    );
+    cpp_job.language = Language::Cpp;
+
+    let runner = direct_runner();
+    let result = process_job_with_runner(cpp_job, &store, &runner).await;
 
     assert_eq!(result.result.verdict, Verdict::CE);
     assert_eq!(result.score, 0);

@@ -1734,7 +1734,7 @@ components:
       properties:
         language:
           type: string
-          enum: [python, rust]
+          enum: [python, rust, cpp]
         source_code:
           type: string
           minLength: 1
@@ -1766,7 +1766,7 @@ components:
           format: uuid
         language:
           type: string
-          enum: [python, rust]
+          enum: [python, rust, cpp]
         source_code:
           type: string
         stdin:
@@ -1810,7 +1810,7 @@ components:
       properties:
         language:
           type: string
-          enum: [python, rust]
+          enum: [python, rust, cpp]
         source_code:
           type: string
           minLength: 1
@@ -1839,7 +1839,7 @@ components:
           format: int64
         language:
           type: string
-          enum: [python, rust]
+          enum: [python, rust, cpp]
         source_code_key:
           type: string
         status:
@@ -1899,7 +1899,7 @@ components:
           description: The submitter's handle, or null when they have none.
         language:
           type: string
-          enum: [python, rust]
+          enum: [python, rust, cpp]
         source_code:
           type: string
         status:
@@ -1966,7 +1966,7 @@ components:
           type: string
         language:
           type: string
-          enum: [python, rust]
+          enum: [python, rust, cpp]
         status:
           type: string
           enum: [pending, running, ac, wa, tle, mle, re, ce, ie]

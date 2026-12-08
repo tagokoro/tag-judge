@@ -126,6 +126,12 @@ variable "rust_toolchain" {
   default     = "stable"
 }
 
+variable "ac_library_git_ref" {
+  description = "Git ref of atcoder/ac-library whose headers EC2 user_data installs for C++ submissions."
+  type        = string
+  default     = "v1.6"
+}
+
 variable "isolate_git_ref" {
   description = "Git ref of ioi/isolate built and installed by EC2 user_data."
   type        = string

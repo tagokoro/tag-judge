@@ -1,5 +1,6 @@
 "use client";
 
+import { cpp } from "@codemirror/lang-cpp";
 import { python } from "@codemirror/lang-python";
 import { rust } from "@codemirror/lang-rust";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
@@ -41,16 +42,19 @@ const frame = EditorView.theme({
 });
 
 /** The languages the editor highlights; anything else is shown as Python. */
-export type EditorLanguage = "python" | "rust";
+export type EditorLanguage = "python" | "rust" | "cpp";
 
 // Built once per language: CodeMirror reconfigures when the array changes.
 const extensionsByLanguage = {
   python: [python(), syntaxHighlighting(highlight), frame],
   rust: [rust(), syntaxHighlighting(highlight), frame],
+  cpp: [cpp(), syntaxHighlighting(highlight), frame],
 };
 
 function extensionsFor(language: string) {
-  return language === "rust" ? extensionsByLanguage.rust : extensionsByLanguage.python;
+  return language === "rust" || language === "cpp"
+    ? extensionsByLanguage[language]
+    : extensionsByLanguage.python;
 }
 
 /** Source editor with syntax highlighting (Python unless told otherwise). */

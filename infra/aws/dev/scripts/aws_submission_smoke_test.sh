@@ -2,11 +2,12 @@
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-  echo "usage: [SMOKE_LANGUAGE=python|rust] $0 <api-base-url> <existing-user-uuid>" >&2
+  echo "usage: [SMOKE_LANGUAGE=python|rust|cpp] $0 <api-base-url> <existing-user-uuid>" >&2
   exit 2
 fi
 
-# The Rust program reads with proconio, so it also checks the bundled crates.
+# The Rust program reads with proconio, so it also checks the bundled crates;
+# the C++ one includes AtCoder Library for the same reason.
 case "${SMOKE_LANGUAGE:-python}" in
   python)
     submission_body='{"language":"python","source_code":"print(input())"}'
@@ -14,8 +15,11 @@ case "${SMOKE_LANGUAGE:-python}" in
   rust)
     submission_body='{"language":"rust","source_code":"use proconio::input;\nfn main() {\n    input! { s: String }\n    println!(\"{}\", s);\n}\n"}'
     ;;
+  cpp)
+    submission_body='{"language":"cpp","source_code":"#include <atcoder/dsu>\n#include <iostream>\n#include <string>\nint main() {\n    atcoder::dsu d(1);\n    std::string s;\n    std::getline(std::cin, s);\n    std::cout << s << std::endl;\n}\n"}'
+    ;;
   *)
-    echo "SMOKE_LANGUAGE must be python or rust" >&2
+    echo "SMOKE_LANGUAGE must be python, rust or cpp" >&2
     exit 2
     ;;
 esac
