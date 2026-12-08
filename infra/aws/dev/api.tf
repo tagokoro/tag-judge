@@ -91,7 +91,9 @@ resource "aws_iam_instance_profile" "api" {
 }
 
 resource "aws_security_group" "api" {
-  name        = "${local.name_prefix}-api-sg"
+  name = "${local.name_prefix}-api-sg"
+  # Changing the description would replace the group, which the DB group
+  # references. Public traffic now arrives through an outbound Cloudflare Tunnel.
   description = "API access through SSM or the optional ALB only"
   vpc_id      = data.aws_vpc.default.id
 
@@ -108,17 +110,6 @@ resource "aws_security_group" "api" {
     Project     = var.project_name
     Environment = var.environment
   }
-}
-
-resource "aws_vpc_security_group_ingress_rule" "api_from_alb" {
-  count = local.public_api_enabled ? 1 : 0
-
-  security_group_id            = aws_security_group.api.id
-  referenced_security_group_id = aws_security_group.api_alb[0].id
-  description                  = "HTTP from the public API ALB"
-  from_port                    = 8080
-  to_port                      = 8080
-  ip_protocol                  = "tcp"
 }
 
 resource "aws_instance" "api" {
@@ -156,6 +147,7 @@ resource "aws_instance" "api" {
     frontend_enabled     = local.frontend_enabled
     frontend_domain_name = local.frontend_enabled ? trimspace(var.frontend_domain_name) : ""
     node_version         = var.frontend_node_version
+    tunnel_enabled       = local.public_api_enabled
   })
   user_data_replace_on_change = true
 
@@ -166,7 +158,7 @@ resource "aws_instance" "api" {
     }
     precondition {
       condition     = !local.frontend_requested || local.public_api_enabled
-      error_message = "frontend_domain_name needs api_domain_name: the frontend is served through the API ALB."
+      error_message = "frontend_domain_name needs api_domain_name: the frontend is served through the API instance's Cloudflare Tunnel."
     }
   }
 

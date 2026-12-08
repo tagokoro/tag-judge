@@ -63,13 +63,13 @@ variable "api_dev_header_auth" {
 }
 
 variable "api_domain_name" {
-  description = "Optional public DNS name for the API. Its issued ACM certificate and Cloudflare DNS records must be prepared separately."
+  description = "Optional public DNS name for the API, served through a Cloudflare Tunnel on the API instance. The tunnel, its public hostnames, and the CLOUDFLARE_TUNNEL_TOKEN in the API secret must be prepared separately."
   type        = string
   default     = null
 }
 
 variable "frontend_domain_name" {
-  description = "Optional public DNS name for the frontend. It runs on the API instance behind the API ALB, so api_domain_name is required too. Its issued ACM certificate and Cloudflare DNS records must be prepared separately."
+  description = "Optional public DNS name for the frontend. It runs on the API instance and shares its Cloudflare Tunnel, so api_domain_name is required too. Add it as a public hostname of the tunnel separately."
   type        = string
   default     = null
 }

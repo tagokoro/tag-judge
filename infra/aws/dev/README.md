@@ -3,9 +3,9 @@
 The API runs on a separate EC2 instance with its own IAM role and an inbound-closed
 security group. Access HTTP through SSM port forwarding by default. It shares the
 existing RDS, S3 bucket and SQS queue with the worker. An optional public HTTPS
-endpoint uses an ALB, an existing ACM certificate, and Cloudflare DNS; the instance
+endpoint uses a Cloudflare Tunnel that the instance dials out to; the instance
 itself is never opened to the internet. The Next.js frontend can run on the same
-instance behind the same ALB under its own domain.
+instance behind the same tunnel under its own domain.
 
 ## API deployment prerequisites
 
@@ -74,39 +74,39 @@ recreating the API instance. Configuration helpers remain in `/opt/tag-judge-set
 
 ## Optional public HTTPS endpoint
 
-The default remains SSM-only. Before enabling the ALB, request an ACM certificate
-for the API domain in the deployment region. Add the DNS validation CNAME shown by
-ACM to Cloudflare and wait until the certificate status is `Issued`. Terraform
-looks up the newest issued Amazon certificate for the exact domain; it does not
-manage Cloudflare or the certificate lifecycle.
+The default remains SSM-only. Public traffic goes through a remotely managed
+Cloudflare Tunnel: `cloudflared` on the API instance dials out to Cloudflare, which
+terminates TLS for the domain, so there is no load balancer, ACM certificate, or
+inbound port. Terraform does not manage Cloudflare.
 
-Then set the domain in an uncommitted tfvars file:
+1. In the Cloudflare dashboard (Zero Trust → Networks → Tunnels), create a
+   `cloudflared` tunnel and copy its token. Do not add public hostnames yet.
+2. Add the token to the API secret `tag-judge/dev/api` as
+   `CLOUDFLARE_TUNNEL_TOKEN`. Cloud-init writes it to
+   `/etc/tag-judge/cloudflared.env` (mode `0600`) for the `cloudflared-tunnel`
+   service; it is not printed or embedded in user data.
+3. Set the domain in an uncommitted tfvars file:
 
-```hcl
-api_domain_name = "judge-api.tagokoro.dev"
-```
+   ```hcl
+   api_domain_name = "judge-api.tagokoro.dev"
+   ```
 
-For the automatic `main` deployment, configure the equivalent optional GitHub
-Actions repository variables:
+   For the automatic `main` deployment, configure the equivalent optional GitHub
+   Actions repository variables:
 
-```sh
-gh variable set API_DOMAIN_NAME --body "judge-api.tagokoro.dev"
-# Optional alarm notifications:
-gh variable set ALARM_SNS_TOPIC_ARN --body "arn:aws:sns:ap-northeast-1:123456789012:tag-judge-alerts"
-```
+   ```sh
+   gh variable set API_DOMAIN_NAME --body "judge-api.tagokoro.dev"
+   # Optional alarm notifications:
+   gh variable set ALARM_SNS_TOPIC_ARN --body "arn:aws:sns:ap-northeast-1:123456789012:tag-judge-alerts"
+   ```
 
-After apply, configure the API hostname in Cloudflare as a CNAME whose target is:
+4. After apply, once the tunnel shows as healthy, add a public hostname to it:
+   `judge-api.tagokoro.dev` → `http://localhost:8080`. Cloudflare creates the
+   proxied DNS record; delete any older CNAME for the same name first.
 
-```sh
-terraform output -raw api_alb_dns_name
-```
-
-Cloudflare proxying may be enabled. Use SSL/TLS mode `Full (strict)` so both the
-browser-to-Cloudflare and Cloudflare-to-ALB connections are authenticated and
-encrypted. Do not use Flexible mode. HTTP redirects to HTTPS, the ALB accepts TLS
-1.2/1.3, and EC2 port 8080 accepts traffic only from the ALB security group. Do not
-enable `api_dev_header_auth` on a public endpoint. The final URL is available as
-`terraform output -raw api_public_url`.
+Cloudflare redirects HTTP to HTTPS when "Always Use HTTPS" is on; keep it on. Do
+not enable `api_dev_header_auth` on a public endpoint. The final URL is available
+as `terraform output -raw api_public_url`.
 
 After a separately authorized apply, inspect the API through Session Manager:
 
@@ -137,17 +137,13 @@ aws ssm start-session \
 ```
 
 Then use `http://localhost:8080`. The instance uses a public IP for
-outbound package downloads and AWS API access; its security group has no inbound
-rules unless the optional ALB is enabled, in which case only ALB-to-instance traffic
-is allowed.
+outbound package downloads, AWS API access, and the tunnel; its security group has
+no inbound rules.
 
 ## Optional public frontend
 
-The Next.js frontend runs on the API instance and shares the API ALB, so it needs
-the public API endpoint above. Requests whose host is the frontend domain go to the
-frontend on port 3000; every other host keeps going to the API. Request an ACM
-certificate for the frontend domain in the deployment region the same way, wait
-until it is `Issued`, then set the domain next to the API one:
+The Next.js frontend runs on the API instance and shares its tunnel, so it needs
+the public API endpoint above. Set the domain next to the API one:
 
 ```hcl
 api_domain_name      = "judge-api.tagokoro.dev"
@@ -158,9 +154,8 @@ frontend_domain_name = "judge.tagokoro.dev"
 gh variable set FRONTEND_DOMAIN_NAME --body "judge.tagokoro.dev"
 ```
 
-Point the frontend hostname at the same ALB with a Cloudflare CNAME (target:
-`terraform output -raw api_alb_dns_name`, SSL/TLS mode `Full (strict)`). The URL is
-`terraform output -raw frontend_public_url`. Update the API secret's Google OAuth
+Add a second public hostname to the tunnel: `judge.tagokoro.dev` →
+`http://localhost:3000`. The URL is `terraform output -raw frontend_public_url`. Update the API secret's Google OAuth
 URLs to the frontend domain as described above.
 The API also gets `PUBLIC_BASE_URL` set to the frontend URL, so the MCP server's
 OAuth metadata names the domain MCP clients connect to.
@@ -179,12 +174,12 @@ a copy of `frontend/`, with `npm ci --ignore-scripts`, and with the instance
 metadata service blocked (`IPAddressDeny=169.254.169.254`); `judge-web` is blocked
 from it too. Neither can read the role's credentials or touch the API binary. The
 CloudWatch agent starts before the build, so a failed build still ships the API log;
-check `/var/log/cloud-init-output.log` if the frontend target stays unhealthy.
+check `/var/log/cloud-init-output.log` if the frontend does not respond.
 
 Merging frontend changes to `main` does not redeploy them. The frontend, like the
 API, is built only when the instance is created, and the deploy workflow runs only
 for `infra/aws/dev/**` changes. To ship new `main`, replace the API instance in a
-quiet window (the API is down until the new instance passes its health check):
+quiet window (the site is down until the new instance's tunnel connects):
 
 ```sh
 terraform apply -replace=aws_instance.api
@@ -199,7 +194,9 @@ curl -i http://localhost:3000/healthz
 curl -i http://localhost:3000/
 ```
 
-`/healthz` returns 204 without calling the API; it is the ALB health check.
+`/healthz` returns 204 without calling the API. Check the tunnel with
+`sudo systemctl is-active cloudflared-tunnel` and
+`sudo journalctl -u cloudflared-tunnel -n 50 --no-pager`.
 
 ## AWS submission smoke test
 
@@ -215,7 +212,7 @@ infra/aws/dev/scripts/aws_submission_smoke_test.sh \
   http://localhost:8080 <existing-user-uuid>
 ```
 
-Keep header authentication disabled for the public ALB. For public-path verification,
+Keep header authentication disabled for the public endpoint. For public-path verification,
 log in through Google OAuth and use the session cookie instead. The smoke script is
 intentionally not run by CI because it mutates the deployed database and requires a
 live worker.
@@ -224,8 +221,7 @@ live worker.
 
 API and worker stdout/stderr are sent to `/tag-judge/dev/api` and
 `/tag-judge/dev/worker` with 14-day retention by default. Terraform creates alarms
-for EC2 status checks, submission queue age, a non-empty DLQ, and (when enabled)
-ALB target 5xx responses. Set `alarm_sns_topic_arn` to an existing SNS topic to
+for EC2 status checks, submission queue age, and a non-empty DLQ. Set `alarm_sns_topic_arn` to an existing SNS topic to
 receive alarm and recovery notifications; without it the alarms remain visible in
 CloudWatch but do not notify.
 
