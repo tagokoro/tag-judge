@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -815,6 +816,7 @@ type testRouterOptions struct {
 	categories    repository.CategoryRepository
 	profiles      *routerUserProfileRepository
 	avatars       *fakeAvatarStorage
+	activity      *fakeActivityRepository
 	libraries     *fakeLibraryRouterRepository
 	versions      *fakeLibraryVersionRouterRepository
 }
@@ -828,6 +830,7 @@ func newTestRouterOptions(groups repository.GroupRepository, submissions reposit
 		categories:  newRouterCategoryRepository(),
 		profiles:    newRouterUserProfileRepository(),
 		avatars:     newFakeAvatarStorage(),
+		activity:    &fakeActivityRepository{},
 		libraries:   libraries,
 		versions:    newFakeLibraryVersionRouterRepository(),
 	}
@@ -863,7 +866,7 @@ func newTestRouterWithHandlers(options *testRouterOptions) http.Handler {
 		Auth:        appmiddleware.NewAuthMiddleware(authRepo, options.oauth, true).WithResourceMetadata(handler.ResourceMetadataURL(routerBaseURL)),
 		Profiles: handler.NewUserProfileHandler(
 			usecase.NewUserProfileUsecase(options.profiles, options.avatars),
-			usecase.NewUserContentUsecase(options.profiles, options.categories, options.libraries, problemRepo),
+			usecase.NewUserContentUsecase(options.profiles, options.categories, options.libraries, problemRepo, options.activity),
 		),
 		Categories: handler.NewCategoryHandler(usecase.NewCategoryUsecase(options.categories, options.profiles)),
 		Libraries:  handler.NewLibraryHandler(usecase.NewLibraryUsecase(options.categories, options.libraries)),
@@ -1382,6 +1385,54 @@ func TestUserPageRoutesErrors(t *testing.T) {
 			t.Fatalf("GET %s = %d, want %d: %s", test.path, res.Code, test.status, res.Body.String())
 		}
 		assertErrorCode(t, res, test.code)
+	}
+}
+
+func TestUserActivityRoute(t *testing.T) {
+	options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{})
+	router := newTestRouterWithHandlers(options)
+	get := func(owner bool) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/users/seed-author/activity", nil)
+		if owner {
+			setAuth(req, "author")
+		}
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != http.StatusOK {
+			t.Fatalf("GET activity = %d %s", res.Code, res.Body.String())
+		}
+		var body struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Data
+	}
+
+	visitor := get(false)
+	if options.activity.includePrivate {
+		t.Fatal("a visitor counted private activity")
+	}
+	from, to := domain.ActivityRange(time.Now())
+	if visitor["from"] != from.Format(time.DateOnly) || visitor["to"] != to.Format(time.DateOnly) || !options.activity.since.Equal(from) {
+		t.Fatalf("range = %v..%v, since %v", visitor["from"], visitor["to"], options.activity.since)
+	}
+	days, _ := visitor["days"].([]any)
+	want := map[string]any{"date": "2026-12-01", "libraries": float64(2), "problems": float64(0), "acs": float64(1)}
+	if len(days) != 1 || !reflect.DeepEqual(days[0], want) {
+		t.Fatalf("visitor days = %v", days)
+	}
+
+	if days, _ := get(true)["days"].([]any); len(days) != 2 || !options.activity.includePrivate {
+		t.Fatalf("owner days = %v, includePrivate = %v", days, options.activity.includePrivate)
+	}
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v1/users/nobody/activity", nil))
+	if res.Code != http.StatusNotFound {
+		t.Fatalf("unknown handle = %d", res.Code)
 	}
 }
 
@@ -2168,6 +2219,21 @@ func (r *routerUserProfileRepository) UpdateLinks(_ context.Context, params repo
 	}
 	r.profile = &updated
 	return r.profile, nil
+}
+
+// fakeActivityRepository has one public day and one more for the owner.
+type fakeActivityRepository struct {
+	includePrivate bool
+	since          time.Time
+}
+
+func (r *fakeActivityRepository) ListDays(_ context.Context, _ string, since time.Time, includePrivate bool) ([]domain.ActivityDay, error) {
+	r.includePrivate, r.since = includePrivate, since
+	days := []domain.ActivityDay{{Date: time.Date(2026, 12, 1, 0, 0, 0, 0, domain.ActivityLocation), Libraries: 2, ACs: 1}}
+	if includePrivate {
+		days = append(days, domain.ActivityDay{Date: time.Date(2026, 12, 3, 0, 0, 0, 0, domain.ActivityLocation), Problems: 1})
+	}
+	return days, nil
 }
 
 type fakeAvatarStorage struct {

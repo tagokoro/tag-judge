@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tagokoro/tag-judge/backend/internal/apperror"
@@ -106,6 +107,46 @@ func (h *UserProfileHandler) ListProblems(w http.ResponseWriter, r *http.Request
 		response = append(response, newProblemResponse(problem))
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// Activity is the user's heatmap for the past year
+// (GET /users/{handle}/activity). Only days with activity are listed.
+func (h *UserProfileHandler) Activity(w http.ResponseWriter, r *http.Request) {
+	actor, _ := auth.ActorFromContext(r.Context())
+	activity, err := h.content.Activity(r.Context(), actor, chi.URLParam(r, "handle"))
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+
+	days := make([]activityDayResponse, 0, len(activity.Days))
+	for _, day := range activity.Days {
+		days = append(days, activityDayResponse{
+			Date:      day.Date.Format(time.DateOnly),
+			Libraries: day.Libraries,
+			Problems:  day.Problems,
+			ACs:       day.ACs,
+		})
+	}
+	writeJSON(w, http.StatusOK, activityResponse{
+		From: activity.From.Format(time.DateOnly),
+		To:   activity.To.Format(time.DateOnly),
+		Days: days,
+	})
+}
+
+// activityResponse carries dates as YYYY-MM-DD in Japan time.
+type activityResponse struct {
+	From string                `json:"from"`
+	To   string                `json:"to"`
+	Days []activityDayResponse `json:"days"`
+}
+
+type activityDayResponse struct {
+	Date      string `json:"date"`
+	Libraries int    `json:"libraries"`
+	Problems  int    `json:"problems"`
+	ACs       int    `json:"acs"`
 }
 
 func parseListPaging(w http.ResponseWriter, r *http.Request) (limit int, limitProvided bool, offset int, ok bool) {

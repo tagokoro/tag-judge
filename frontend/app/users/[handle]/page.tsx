@@ -59,11 +59,12 @@ async function loadTab(handle: string, view: { tab: string; category: string | n
       return problems ? { tab: "problems", problems } : null;
     }
     default: {
-      const [libraries, problems] = await Promise.all([
+      const [activity, libraries, problems] = await Promise.all([
+        orNull(api.getUserActivity(handle)),
         orNull(api.listUserLibraries(handle, { limit: OVERVIEW_LIBRARIES })),
         orNull(api.listUserProblems(handle, { limit: OVERVIEW_PROBLEMS })),
       ]);
-      return libraries && problems ? { tab: "overview", libraries, problems } : null;
+      return activity && libraries && problems ? { tab: "overview", activity, libraries, problems } : null;
     }
   }
 }

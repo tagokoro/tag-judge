@@ -37,6 +37,27 @@ export interface UserProfile {
  */
 export type UpdateLinksInput = Partial<Record<ExternalService, string | null>>;
 
+/** One day of a user's activity; days without any are left out. */
+export interface ActivityDay {
+  /** YYYY-MM-DD in Japan time. */
+  date: string;
+  /** Code uploaded to the user's libraries. */
+  libraries: number;
+  /** Problems the user created. */
+  problems: number;
+  /** Problems the user got accepted, each at most once a day. */
+  acs: number;
+}
+
+/** GET /users/{handle}/activity: the past year, as the caller may see it. */
+export interface UserActivity {
+  /** The Sunday the heatmap starts on. */
+  from: string;
+  /** Today in Japan. */
+  to: string;
+  days: ActivityDay[];
+}
+
 /** GET /users/{handle}: the profile and its page's tab counts, as the caller sees them. */
 export interface UserPage extends UserProfile {
   library_count: number;

@@ -26,6 +26,7 @@ import type {
   UpdateLibraryInput,
   UpdateCategoryInput,
   UpdateLinksInput,
+  UserActivity,
   UserListOptions,
   UserPage,
   UserProfile,
@@ -183,6 +184,8 @@ export interface JudgeClient {
   getUser(handle: string): Promise<UserPage>;
   /** The user's libraries across their categories, newest update first; `category` narrows to one. */
   listUserLibraries(handle: string, options: UserListOptions & { category?: string | null }): Promise<Library[]>;
+  /** The user's activity per day over the past year, for their heatmap. */
+  getUserActivity(handle: string): Promise<UserActivity>;
   /** The problems the user created, newest update first. */
   listUserProblems(handle: string, options: UserListOptions): Promise<Problem[]>;
   /** Change the caller's links to other services. */
@@ -253,6 +256,7 @@ export function createJudgeClient(
     getUser: (handle) => call<UserPage>(`/users/${segment(handle)}`),
     listUserLibraries: (handle, { category, ...paging }) =>
       call<Library[]>(userList(`/users/${segment(handle)}/libraries`, paging, category)),
+    getUserActivity: (handle) => call<UserActivity>(`/users/${segment(handle)}/activity`),
     listUserProblems: (handle, paging) => call<Problem[]>(userList(`/users/${segment(handle)}/problems`, paging)),
     updateProfileLinks: (input) => call<UserProfile>("/me/profile", { method: "PATCH", json: input }),
     // The file itself is the body; the server reads its format from the bytes.

@@ -77,6 +77,7 @@ func New(handlers Handlers) http.Handler {
 	r.Get("/api/v1/users/{handle}/categories", handlers.Categories.ListByHandle)
 	r.Get("/api/v1/users/{handle}/libraries", handlers.Profiles.ListLibraries)
 	r.Get("/api/v1/users/{handle}/problems", handlers.Profiles.ListProblems)
+	r.Get("/api/v1/users/{handle}/activity", handlers.Profiles.Activity)
 	r.Get("/api/v1/categories/{category_id}", handlers.Categories.Get)
 	r.With(handlers.Auth.RequireAuth).Patch("/api/v1/categories/{category_id}", handlers.Categories.Update)
 	r.Get("/api/v1/categories/{category_id}/libraries", handlers.Libraries.List)

@@ -1019,6 +1019,28 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /users/{handle}/activity:
+    get:
+      summary: A user's activity per day over the past year
+      description: |-
+        For the profile's heatmap. Days are calendar days in Japan time
+        (UTC+9), from the Sunday 52 weeks before this week's Sunday through
+        today, so the grid has 53 weekly columns. Each day counts the code
+        uploaded to the user's libraries, the problems they created, and the
+        problems they got accepted (each at most once a day). The user
+        themself counts everything; everyone else only public libraries and
+        problems and public submissions. Days without activity are left out.
+      parameters:
+        - $ref: "#/components/parameters/HandlePath"
+      responses:
+        "200":
+          description: The activity visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserActivityResponse"
+        "404":
+          $ref: "#/components/responses/Error"
   /categories/{category_id}:
     get:
       summary: Get a category
@@ -2031,6 +2053,47 @@ components:
             problem_count:
               type: integer
               minimum: 0
+    ActivityDay:
+      type: object
+      required: [date, libraries, problems, acs]
+      properties:
+        date:
+          type: string
+          format: date
+        libraries:
+          type: integer
+          minimum: 0
+          description: Code uploads to the user's libraries.
+        problems:
+          type: integer
+          minimum: 0
+          description: Problems the user created.
+        acs:
+          type: integer
+          minimum: 0
+          description: Problems the user got accepted that day, each counted once.
+    UserActivity:
+      type: object
+      required: [from, to, days]
+      properties:
+        from:
+          type: string
+          format: date
+          description: The Sunday the heatmap starts on.
+        to:
+          type: string
+          format: date
+          description: Today in Japan.
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityDay"
+    UserActivityResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/UserActivity"
     UserPageResponse:
       type: object
       required: [data]

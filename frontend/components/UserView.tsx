@@ -16,14 +16,15 @@ import {
 } from "@/lib/routes";
 import { SERVICES } from "@/lib/profileLinks";
 import { isOwner } from "@/lib/session";
-import type { Category, ExternalLink, Library, Problem, UserPage } from "@/lib/types";
+import type { Category, ExternalLink, Library, Problem, UserActivity, UserPage } from "@/lib/types";
+import { ActivityHeatmap } from "./ActivityHeatmap";
 
 const NO_LIBRARIES = "まだライブラリがありません。";
 const NO_PROBLEMS = "まだ問題がありません。";
 
 /** The open tab's data, as a Server Component fetched it with the visitor's cookies. */
 export type UserTabData =
-  | { tab: "overview"; libraries: Library[]; problems: Problem[] }
+  | { tab: "overview"; activity: UserActivity; libraries: Library[]; problems: Problem[] }
   | { tab: "libraries"; categories: Category[]; libraries: Library[] }
   | { tab: "problems"; problems: Problem[] };
 
@@ -123,6 +124,11 @@ function OverviewTab({
   owner: boolean;
   initial: Extract<UserTabData, { tab: "overview" }> | null;
 }) {
+  const activity = useResource(
+    `user:${handle}:activity`,
+    (api) => api.getUserActivity(handle),
+    initial ? { data: initial.activity } : undefined,
+  );
   const libraries = useResource(
     `user:${handle}:overview:libraries`,
     (api) => api.listUserLibraries(handle, { limit: OVERVIEW_LIBRARIES }),
@@ -136,6 +142,13 @@ function OverviewTab({
 
   return (
     <>
+      <Card title="Activity">
+        {activity.data ? (
+          <ActivityHeatmap activity={activity.data} />
+        ) : (
+          <LoadState loading={activity.loading} error={activity.error} notFound="" />
+        )}
+      </Card>
       <Card title="Libraries" action={libraries.data?.length ? <SeeAll href={userTabPath(handle, { tab: "libraries" })} /> : null}>
         {libraries.data ? (
           libraries.data.length === 0 ? (

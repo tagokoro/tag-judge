@@ -255,12 +255,14 @@ test("createJudgeClient builds the profile page list URLs", async () => {
   await client.listUserLibraries("alice", { limit: 6 });
   await client.listUserLibraries("alice", { limit: 21, offset: 20, category: "aaaaaaaaaaaaaaaaaaaa" });
   await client.listUserProblems("a-b", { limit: 21, offset: 0 });
+  await client.getUserActivity("alice");
   assert.deepEqual(
     calls.map((call) => call.url),
     [
       "/api/v1/users/alice/libraries?limit=6",
       "/api/v1/users/alice/libraries?limit=21&offset=20&category=aaaaaaaaaaaaaaaaaaaa",
       "/api/v1/users/a-b/problems?limit=21",
+      "/api/v1/users/alice/activity",
     ],
   );
 });
