@@ -4,7 +4,7 @@ use judge_core::{
     compare::output_matches,
     judge,
     models::{JudgeRequest, Language, TestCase, Verdict},
-    runner::{direct::DirectRunner, rust::RustToolchain},
+    runner::{cpp::CppToolchain, direct::DirectRunner, rust::RustToolchain},
 };
 
 fn request(source_code: &str, test_cases: Vec<TestCase>) -> JudgeRequest {
@@ -233,6 +233,130 @@ fn main() {
 }
 "#,
         vec![case("3\n1 2 3\n", "1 2 3 true\n")],
+    ));
+
+    assert_eq!(result.verdict, Verdict::AC, "{:?}", result);
+}
+
+fn cxx_available() -> bool {
+    std::process::Command::new(CppToolchain::from_env().cxx())
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn cpp_request(source_code: &str, test_cases: Vec<TestCase>) -> JudgeRequest {
+    JudgeRequest {
+        language: Language::Cpp,
+        ..request(source_code, test_cases)
+    }
+}
+
+// Standard headers only, so the test also passes with clang's g++ on macOS.
+const CPP_ECHO: &str = r#"#include <iostream>
+#include <string>
+int main() {
+    std::string line;
+    std::getline(std::cin, line);
+    std::cout << line << '\n';
+}
+"#;
+
+#[test]
+fn cpp_accepts_all_cases_and_stops_at_wrong_answer() {
+    if !cxx_available() {
+        eprintln!("skipped: C++ compiler is unavailable");
+        return;
+    }
+
+    let accepted = run_direct(cpp_request(
+        CPP_ECHO,
+        vec![case("hello\n", "hello\n"), case("world\n", "world\n")],
+    ));
+    assert_eq!(accepted.verdict, Verdict::AC, "{:?}", accepted);
+    assert_eq!(accepted.case_results.len(), 2);
+
+    let wrong = run_direct(cpp_request(
+        CPP_ECHO,
+        vec![case("hello\n", "HELLO\n"), case("ignored\n", "ignored\n")],
+    ));
+    assert_eq!(wrong.verdict, Verdict::WA);
+    assert_eq!(wrong.case_results.len(), 1);
+}
+
+#[test]
+fn cpp_returns_re_and_tle() {
+    if !cxx_available() {
+        eprintln!("skipped: C++ compiler is unavailable");
+        return;
+    }
+
+    let runtime_error = run_direct(cpp_request(
+        "#include <cstdlib>\nint main() { std::abort(); }",
+        vec![case("\n", "\n")],
+    ));
+    assert_eq!(runtime_error.verdict, Verdict::RE);
+
+    let mut slow = cpp_request(
+        "int main() { volatile unsigned long n = 0; while (true) { ++n; } }",
+        vec![case("\n", "\n")],
+    );
+    slow.time_limit_ms = 50;
+    assert_eq!(run_direct(slow).verdict, Verdict::TLE);
+}
+
+#[test]
+fn cpp_returns_ce_with_compiler_output_and_runs_no_case() {
+    if !cxx_available() {
+        eprintln!("skipped: C++ compiler is unavailable");
+        return;
+    }
+
+    let result = run_direct(cpp_request(
+        "int main() { return undefined_name; }",
+        vec![case("\n", "\n")],
+    ));
+
+    assert_eq!(result.verdict, Verdict::CE);
+    assert!(result.case_results.is_empty());
+    let message = result.message.unwrap();
+    assert!(message.contains("undefined_name"), "{}", message);
+    // Relative paths keep the temporary directory out of the message.
+    assert!(message.contains("main.cpp"), "{}", message);
+    assert!(
+        !message.contains("/tmp") && !message.contains("/var/folders"),
+        "{}",
+        message
+    );
+}
+
+#[test]
+fn cpp_ie_when_compiler_is_missing() {
+    let runner = DirectRunner::with_cpp_toolchain(CppToolchain::new(
+        PathBuf::from("/nonexistent/g++"),
+        None,
+    ));
+
+    let result = judge::run_with_runner(cpp_request(CPP_ECHO, vec![case("\n", "\n")]), &runner);
+
+    assert_eq!(result.verdict, Verdict::IE);
+}
+
+// Needs AtCoder Library: point JUDGE_CXX_INCLUDE_DIR at a checkout of
+// atcoder/ac-library, or install it in /usr/local/include as the worker does.
+#[test]
+fn cpp_compiles_atcoder_library() {
+    let library_installed = std::path::Path::new("/usr/local/include/atcoder").exists();
+    if !cxx_available() || (CppToolchain::from_env().include_dir().is_none() && !library_installed)
+    {
+        eprintln!("skipped: C++ compiler or AtCoder Library is unavailable");
+        return;
+    }
+
+    let result = run_direct(cpp_request(
+        "#include <atcoder/dsu>\n#include <iostream>\nint main() { atcoder::dsu d(3); d.merge(0, 2); std::cout << d.size(0) << '\\n'; }",
+        vec![case("\n", "2\n")],
     ));
 
     assert_eq!(result.verdict, Verdict::AC, "{:?}", result);

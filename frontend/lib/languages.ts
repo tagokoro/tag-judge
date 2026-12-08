@@ -4,6 +4,7 @@
 export const SUBMISSION_LANGUAGES = [
   { id: "python", label: "Python" },
   { id: "rust", label: "Rust" },
+  { id: "cpp", label: "C++" },
 ] as const;
 
 export type SubmissionLanguage = (typeof SUBMISSION_LANGUAGES)[number]["id"];

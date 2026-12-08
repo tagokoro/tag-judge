@@ -1,0 +1,8 @@
+{
+  "language": "cpp",
+  "sourceCode": "int main() {\n    return undefined_name;\n}\n",
+  "timeLimitMs": 1000,
+  "testCases": [
+    { "input": "\n", "expectedOutput": "\n" }
+  ]
+}

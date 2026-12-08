@@ -210,4 +210,85 @@ mod tests {
 
         assert_eq!(result.verdict, Verdict::CE, "{:?}", result);
     }
+
+    fn cpp_request(source_code: &str, test_cases: Vec<TestCase>) -> JudgeRequest {
+        JudgeRequest {
+            language: Language::Cpp,
+            ..request(source_code, test_cases)
+        }
+    }
+
+    fn cpp_available() -> bool {
+        Path::new("/usr/bin/g++").exists()
+    }
+
+    #[test]
+    fn cpp_compiles_and_runs_in_the_sandbox() {
+        if !isolate_available() || !cpp_available() {
+            eprintln!("skipped: isolate or /usr/bin/g++ is unavailable");
+            return;
+        }
+
+        let result = run_isolate(cpp_request(
+            "#include <bits/stdc++.h>\nint main() { long long a, b; std::cin >> a >> b; std::cout << a + b << '\\n'; }",
+            vec![case("1 2\n", "3\n"), case("40 2\n", "42\n")],
+        ));
+
+        assert_eq!(result.verdict, Verdict::AC, "{:?}", result);
+        assert_eq!(result.case_results.len(), 2);
+    }
+
+    #[test]
+    fn cpp_compile_error_is_ce() {
+        if !isolate_available() || !cpp_available() {
+            eprintln!("skipped: isolate or /usr/bin/g++ is unavailable");
+            return;
+        }
+
+        let result = run_isolate(cpp_request(
+            "int main() { return undefined_name; }",
+            vec![case("\n", "\n")],
+        ));
+
+        assert_eq!(result.verdict, Verdict::CE);
+        assert!(result.case_results.is_empty());
+    }
+
+    // An #include of a host file would otherwise echo it in the compiler output.
+    #[test]
+    fn cpp_compilation_cannot_read_host_files() {
+        if !isolate_available() || !cpp_available() {
+            eprintln!("skipped: isolate or /usr/bin/g++ is unavailable");
+            return;
+        }
+
+        let result = run_isolate(cpp_request(
+            "#include \"/etc/hostname\"\nint main() {}",
+            vec![case("\n", "\n")],
+        ));
+
+        assert_eq!(result.verdict, Verdict::CE, "{:?}", result);
+        let hostname = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+        if !hostname.trim().is_empty() {
+            assert!(!result.message.unwrap_or_default().contains(hostname.trim()));
+        }
+    }
+
+    #[test]
+    fn cpp_compiles_atcoder_library_in_the_sandbox() {
+        if !isolate_available()
+            || !cpp_available()
+            || !Path::new("/usr/local/include/atcoder").exists()
+        {
+            eprintln!("skipped: isolate, /usr/bin/g++ or AtCoder Library is unavailable");
+            return;
+        }
+
+        let result = run_isolate(cpp_request(
+            "#include <atcoder/dsu>\n#include <iostream>\nint main() { atcoder::dsu d(3); d.merge(0, 2); std::cout << d.size(0) << '\\n'; }",
+            vec![case("\n", "2\n")],
+        ));
+
+        assert_eq!(result.verdict, Verdict::AC, "{:?}", result);
+    }
 }

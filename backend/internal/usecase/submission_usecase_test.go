@@ -58,26 +58,36 @@ func TestCreateSubmission(t *testing.T) {
 	}
 }
 
-func TestCreateRustSubmission(t *testing.T) {
-	storage := &fakeSubmissionSourceCodeStorage{}
-	admission := &fakeAdmissionControl{createSubmissionResult: &domain.Submission{ID: 1, UserID: testUserID, ProblemID: 42, Status: domain.SubmissionStatusPending}}
-	uc := NewSubmissionUsecase(&fakeSubmissionRepository{}, &submissionProblemRepository{}, storage, admission, 255)
+func TestCreateCompiledLanguageSubmission(t *testing.T) {
+	tests := []struct {
+		language   domain.SubmissionLanguage
+		sourceCode string
+		extension  string
+	}{
+		{domain.SubmissionLanguageRust, "fn main() {}", ".rs"},
+		{domain.SubmissionLanguageCpp, "int main() {}", ".cpp"},
+	}
+	for _, tt := range tests {
+		storage := &fakeSubmissionSourceCodeStorage{}
+		admission := &fakeAdmissionControl{createSubmissionResult: &domain.Submission{ID: 1, UserID: testUserID, ProblemID: 42, Status: domain.SubmissionStatusPending}}
+		uc := NewSubmissionUsecase(&fakeSubmissionRepository{}, &submissionProblemRepository{}, storage, admission, 255)
 
-	_, err := uc.Create(context.Background(), CreateSubmissionInput{
-		Actor:      submissionTestActor(domain.UserRoleUser),
-		ProblemID:  42,
-		Language:   domain.SubmissionLanguageRust,
-		SourceCode: "fn main() {}",
-	})
-	if err != nil {
-		t.Fatalf("Create returned error: %v", err)
-	}
-	params := admission.createSubmissionParams
-	if params.Language != domain.SubmissionLanguageRust || !strings.HasSuffix(params.SourceCodeKey, ".rs") {
-		t.Fatalf("create params = %+v, want a rust submission stored as .rs", params)
-	}
-	if storage.putParams.Language != domain.SubmissionLanguageRust {
-		t.Fatalf("storage params = %+v", storage.putParams)
+		_, err := uc.Create(context.Background(), CreateSubmissionInput{
+			Actor:      submissionTestActor(domain.UserRoleUser),
+			ProblemID:  42,
+			Language:   tt.language,
+			SourceCode: tt.sourceCode,
+		})
+		if err != nil {
+			t.Fatalf("%s: Create returned error: %v", tt.language, err)
+		}
+		params := admission.createSubmissionParams
+		if params.Language != tt.language || !strings.HasSuffix(params.SourceCodeKey, tt.extension) {
+			t.Fatalf("create params = %+v, want a %s submission stored as %s", params, tt.language, tt.extension)
+		}
+		if storage.putParams.Language != tt.language {
+			t.Fatalf("%s: storage params = %+v", tt.language, storage.putParams)
+		}
 	}
 }
 

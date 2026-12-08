@@ -63,6 +63,16 @@ if ! command -v isolate >/dev/null 2>&1; then
   systemctl enable --now isolate.service
 fi
 
+# C++ submissions compile with g++ from build-essential, inside isolate.
+# AtCoder Library goes under /usr/local/include, which the box mounts with
+# /usr and g++ searches by default, so the worker needs no extra settings.
+if [ ! -d /usr/local/include/atcoder ]; then
+  rm -rf /tmp/ac-library
+  git clone --depth 1 --branch "${ac_library_git_ref}" https://github.com/atcoder/ac-library.git /tmp/ac-library
+  cp -r /tmp/ac-library/atcoder /usr/local/include/atcoder
+  chmod -R a+rX /usr/local/include/atcoder
+fi
+
 if ! id -u "${worker_user}" >/dev/null 2>&1; then
   useradd --system --create-home --shell /usr/sbin/nologin "${worker_user}"
 fi

@@ -42,6 +42,7 @@ pub struct CaseResult {
 pub enum Language {
     Python,
     Rust,
+    Cpp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

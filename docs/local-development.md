@@ -109,6 +109,15 @@ make rust-env
 export JUDGE_RUST_ENV_DIR="$PWD/../rust-env/target/judge-env"   # judge/worker から見たパス
 ```
 
+C++ は PATH 上の `g++` でコンパイルする（`JUDGE_CXX` で変更できる）。macOS の `g++` は clang で `bits/stdc++.h` がないので、Homebrew の GCC を指定する。AtCoder Library を使うには、clone した ac-library を `JUDGE_CXX_INCLUDE_DIR` で渡す。
+
+```sh
+brew install gcc
+git clone --depth 1 --branch v1.6 https://github.com/atcoder/ac-library.git ~/ac-library
+export JUDGE_CXX=g++-14
+export JUDGE_CXX_INCLUDE_DIR=~/ac-library
+```
+
 API と Worker は必ず LocalStack を明示指定する（実 AWS へフォールバックさせない）。
 
 ```sh

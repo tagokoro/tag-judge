@@ -17,7 +17,7 @@ import (
 	"github.com/tagokoro/tag-judge/backend/internal/usecase"
 )
 
-const instructions = `Tag Judge is an online judge for Python and Rust. Browse problems with list_problems and get_problem, submit Python 3 or Rust code with submit_code (language "python" or "rust"), and check a verdict with get_submission.
+const instructions = `Tag Judge is an online judge for Python, Rust and C++. Browse problems with list_problems and get_problem, submit Python 3, Rust or C++ code with submit_code (language "python", "rust" or "cpp"), and check a verdict with get_submission.
 Authors can create a problem with create_problem, add test cases with add_test_case, and publish it with update_problem.
 Verdicts: ac (accepted), wa (wrong answer), tle (time limit exceeded), mle (memory limit exceeded), re (runtime error), ce (compile error), ie (internal error).
 Every tool acts as the Tag Judge user who approved this connection.`

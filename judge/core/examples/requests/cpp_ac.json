@@ -1,0 +1,9 @@
+{
+  "language": "cpp",
+  "sourceCode": "#include <iostream>\n#include <string>\nint main() {\n    std::string line;\n    std::getline(std::cin, line);\n    std::cout << line << '\\n';\n}\n",
+  "timeLimitMs": 1000,
+  "testCases": [
+    { "input": "hello\n", "expectedOutput": "hello\n" },
+    { "input": "world\n", "expectedOutput": "world\n" }
+  ]
+}

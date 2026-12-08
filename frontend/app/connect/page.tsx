@@ -21,7 +21,7 @@ const SCOPE_BADGES: Record<Scope, string> = {
 const TOOLS: { name: string; does: string; scopes: Scope[] }[] = [
   { name: "list_problems", does: "公開されている問題、または自分の問題を一覧する", scopes: ["public"] },
   { name: "get_problem", does: "問題文・制約・サンプルを読む", scopes: ["public", "private"] },
-  { name: "submit_code", does: "Python か Rust のコードを提出し、判定が終わるまで数秒待つ", scopes: ["public"] },
+  { name: "submit_code", does: "Python・Rust・C++ のコードを提出し、判定が終わるまで数秒待つ", scopes: ["public"] },
   { name: "get_submission", does: "提出の判定結果とケースごとの結果を見る", scopes: ["public", "private"] },
   { name: "create_problem", does: "問題を作る（最初は private）", scopes: ["author"] },
   { name: "update_problem", does: "問題文や制限を直す・公開する", scopes: ["private"] },

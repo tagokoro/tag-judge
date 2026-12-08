@@ -7,6 +7,7 @@ type SubmissionLanguage = ExecutionLanguage
 const (
 	SubmissionLanguagePython = ExecutionLanguagePython
 	SubmissionLanguageRust   = ExecutionLanguageRust
+	SubmissionLanguageCpp    = ExecutionLanguageCpp
 )
 
 type SubmissionStatus string

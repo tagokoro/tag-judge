@@ -67,11 +67,15 @@ jobs:
         run: ./build.sh
         working-directory: judge/rust-env
 
+      - name: Fetch AtCoder Library for C++ submissions
+        run: git clone --depth 1 --branch v1.6 https://github.com/atcoder/ac-library.git "$RUNNER_TEMP/ac-library"
+
       - name: Test judge-core
         run: cargo test
         working-directory: judge/core
         env:
           JUDGE_RUST_ENV_DIR: ${{ github.workspace }}/judge/rust-env/target/judge-env
+          JUDGE_CXX_INCLUDE_DIR: ${{ runner.temp }}/ac-library
 
       - name: Check judge-worker formatting
         run: cargo fmt --check

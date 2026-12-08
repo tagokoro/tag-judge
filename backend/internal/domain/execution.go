@@ -13,10 +13,11 @@ type ExecutionLanguage string
 const (
 	ExecutionLanguagePython ExecutionLanguage = "python"
 	ExecutionLanguageRust   ExecutionLanguage = "rust"
+	ExecutionLanguageCpp    ExecutionLanguage = "cpp"
 )
 
 func (l ExecutionLanguage) Valid() bool {
-	return l == ExecutionLanguagePython || l == ExecutionLanguageRust
+	return l == ExecutionLanguagePython || l == ExecutionLanguageRust || l == ExecutionLanguageCpp
 }
 
 func (l ExecutionLanguage) SourceExtension() string {
@@ -25,6 +26,8 @@ func (l ExecutionLanguage) SourceExtension() string {
 		return ".py"
 	case ExecutionLanguageRust:
 		return ".rs"
+	case ExecutionLanguageCpp:
+		return ".cpp"
 	default:
 		return ".txt"
 	}

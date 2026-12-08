@@ -283,6 +283,11 @@ function SubmitForm({
           Rust 2021（rustc 最適化あり）。proconio・itertools・ac-library-rs など AtCoder と同等のクレートが使えます。
         </p>
       ) : null}
+      {language === "cpp" ? (
+        <p className="note">
+          GCC の GNU C++20（-O2）。AtCoder Library（#include &lt;atcoder/all&gt;）と bits/stdc++.h が使えます。
+        </p>
+      ) : null}
       <div className="field">
         <span className="field-label">コード</span>
         <CodeEditor

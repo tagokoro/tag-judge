@@ -1,13 +1,13 @@
 # Tag Judge
 
-PythonとRustの提出コードを複数のテストケースで判定する、オンラインジャッジ基盤です。GoのHTTP APIが提出を受け付け、SQSを介してRustのWorkerが非同期に実行し、判定結果をPostgreSQLへ保存します。
+Python・Rust・C++の提出コードを複数のテストケースで判定する、オンラインジャッジ基盤です。GoのHTTP APIが提出を受け付け、SQSを介してRustのWorkerが非同期に実行し、判定結果をPostgreSQLへ保存します。
 
 このREADMEは、現在のmainブランチにある実装を説明します。中心となる設計は、**提出受付・ジョブ配送・コード実行・結果保存を分離し、障害や重複配送があっても提出結果を安全に確定すること**です。
 
 ## 現在の機能
 
 - 公開問題の一覧・詳細取得、問題とテストケースの作成・更新・削除
-- Python・Rustの提出受付、提出一覧・詳細・ケース別結果の取得（Rustのコンパイルエラーは`ce`とコンパイラ出力で返す）
+- Python・Rust・C++の提出受付、提出一覧・詳細・ケース別結果の取得（コンパイルエラーは`ce`とコンパイラ出力で返す）
 - Google OAuthとセッションCookieによる認証、ユーザーの役割に基づく認可
 - グループの作成・取得・メンバー追加
 - 任意の標準入力で実行するCodeRun APIの受付・取得
@@ -84,7 +84,7 @@ APIのusecaseはrepositoryのインターフェースへ依存し、HTTP・Postg
 pending → running → ac / wa / tle / re / ce / ie
 ```
 
-`ce`はRustのコンパイル失敗です。`mle`はDBの状態として用意されていますが、専用の分類はまだ実装していません。
+`ce`はRust・C++のコンパイル失敗です。`mle`はDBの状態として用意されていますが、専用の分類はまだ実装していません。
 
 ### OutboxでDBとQueueの間の取りこぼしを防ぐ
 
@@ -129,15 +129,15 @@ SQS受信は最大20秒のlong pollingで1件ずつ行います。実行中は10
 
 ### ケースごとの判定
 
-Rustは最初に1度だけコンパイルし、成功したバイナリを全ケースで使います。コンパイルに失敗すると、ケースを1つも実行せず全体を`CE`（0点）にし、コンパイラ出力（最大64 KiB）を`submissions.compile_error`に保存します。
+Rust・C++は最初に1度だけコンパイルし、成功したバイナリを全ケースで使います。コンパイルに失敗すると、ケースを1つも実行せず全体を`CE`（0点）にし、コンパイラ出力（最大64 KiB）を`submissions.compile_error`に保存します。
 
 ケースを順番に実行し、最初の非ACで打ち切ります。例えば`AC → WA`なら、後続ケースを実行せず全体を`WA`にします。全ケースACの場合だけartifactの配点合計を付与し、それ以外は0点です。
 
 | Verdict | 条件 |
 | --- | --- |
 | `TLE` | Runnerが時間超過を検出 |
-| `CE` | Rustのコンパイル失敗、またはコンパイルの時間超過 |
-| `RE` | プロセスが正常終了しない。Pythonの構文エラー、Rustのpanicも含む |
+| `CE` | Rust・C++のコンパイル失敗、またはコンパイルの時間超過 |
+| `RE` | プロセスが正常終了しない。Pythonの構文エラー、Rustのpanic、C++の異常終了も含む |
 | `WA` | 正常終了したが標準出力が期待出力と不一致 |
 | `AC` | 正常終了し、標準出力が期待出力と一致 |
 | `IE` | coreやRunner内部のエラー、判定入力の不備 |
@@ -165,6 +165,17 @@ Rustは`rustc --edition=2021 -C opt-level=3`で単一ファイルをコンパイ
 | `JUDGE_RUST_ENV_DIR` | `build.sh`の出力先（`deps/`と`externs.txt`） | 標準ライブラリのみ |
 
 isolateではコンパイルもbox内で行い、`include_str!`などでホストのファイルを読めないようにしています。toolchainとクレートのディレクトリだけを読み取り専用でマウントし、CPU 20秒・wall 30秒・メモリ1 GiB・64プロセスに制限します。AWSのWorkerはrustupを`/opt/rust`に、クレートを`/opt/tag-judge-rust`に入れます（初回起動時のビルドがその分長くなります）。
+
+### C++の実行環境
+
+C++は`g++ -std=gnu++20 -O2`で単一ファイルをコンパイルします。`bits/stdc++.h`と[AtCoder Library](https://github.com/atcoder/ac-library)（`#include <atcoder/all>`など）が使えます。
+
+| 環境変数 | 意味 | 未設定時 |
+| --- | --- | --- |
+| `JUDGE_CXX` | 使うC++コンパイラ。isolateでは`/usr`以下にあること | PATH上の`g++`（isolateでは`/usr/bin/g++`） |
+| `JUDGE_CXX_INCLUDE_DIR` | `-I`で渡す追加のincludeディレクトリ（AtCoder Libraryの置き場所など） | なし |
+
+isolateではRustと同じ制限でコンパイルもbox内で行い、`#include "/etc/..."`のようにホストのファイルを読めないようにしています。AWSのWorkerはAtCoder Library（Terraformの`ac_library_git_ref`）を`/usr/local/include/atcoder`に置くため、追加の設定は要りません。macOSの`g++`はclangで`bits/stdc++.h`がないため、ローカルではHomebrewの`g++-14`などを`JUDGE_CXX`に指定してください。
 
 DirectRunnerは開発用で、未信頼コードを隔離する仕組みを持ちません。また、現在は出力量の制限、厳密なMLE分類、メモリ使用量の記録などは未実装です。
 

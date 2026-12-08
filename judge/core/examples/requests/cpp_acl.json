@@ -1,0 +1,8 @@
+{
+  "language": "cpp",
+  "sourceCode": "#include <bits/stdc++.h>\n#include <atcoder/dsu>\nint main() {\n    int n, m;\n    std::cin >> n >> m;\n    atcoder::dsu d(n);\n    for (int i = 0; i < m; i++) {\n        int a, b;\n        std::cin >> a >> b;\n        d.merge(a, b);\n    }\n    std::cout << d.groups().size() << '\\n';\n}\n",
+  "timeLimitMs": 2000,
+  "testCases": [
+    { "input": "4 2\n0 1\n2 3\n", "expectedOutput": "2\n" }
+  ]
+}
