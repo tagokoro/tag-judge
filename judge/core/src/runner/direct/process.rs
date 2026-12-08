@@ -1,4 +1,3 @@
-use std::fs::write;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -6,13 +5,13 @@ use std::time::{Duration, Instant};
 
 use crate::runner::ExecutionOutput;
 
-pub fn exec(source_code: &str, input: &str, time_limit_ms: u32) -> Result<ExecutionOutput, String> {
-    let work_dir = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let source_path = work_dir.path().join("main.py");
-    write(&source_path, source_code).map_err(|error| error.to_string())?;
-
-    let mut child = Command::new("python3")
-        .arg(&source_path)
+/// Runs the command with `input` on stdin, killing it after `time_limit_ms`.
+pub fn exec(
+    mut command: Command,
+    input: &str,
+    time_limit_ms: u32,
+) -> Result<ExecutionOutput, String> {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -57,7 +57,7 @@ func (u *CodeRunUsecase) Create(ctx context.Context, actor auth.Actor, input Cre
 		return nil, err
 	}
 	if !input.Language.Valid() {
-		return nil, apperror.InvalidInput("INVALID_LANGUAGE", "language must be python")
+		return nil, apperror.InvalidInput("INVALID_LANGUAGE", "language must be python or rust")
 	}
 	if err := validateSourceCode(input.SourceCode); err != nil {
 		return nil, err

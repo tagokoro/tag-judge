@@ -10,8 +10,10 @@ import (
 )
 
 type submitCodeInput struct {
-	ProblemID  int64  `json:"problem_id"`
-	SourceCode string `json:"source_code" jsonschema:"the Python 3 program, which reads standard input and writes standard output"`
+	ProblemID int64 `json:"problem_id"`
+	// Language is optional so that clients written before Rust keep working.
+	Language   string `json:"language,omitempty" jsonschema:"python (Python 3, the default) or rust (Rust 2021 with AtCoder's crates such as proconio and ac-library-rs)"`
+	SourceCode string `json:"source_code" jsonschema:"the program, which reads standard input and writes standard output"`
 }
 
 type submissionIDInput struct {
@@ -35,19 +37,25 @@ type submissionOutput struct {
 	CreatedAt   time.Time    `json:"created_at"`
 	JudgedAt    *time.Time   `json:"judged_at,omitempty"`
 	CaseResults []caseResult `json:"case_results,omitempty"`
+	// CompileError is the compiler output when the verdict is ce.
+	CompileError string `json:"compile_error,omitempty"`
 }
 
 func addSubmissionTools(server *mcp.Server, deps Deps) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "submit_code",
-		Description: "Submit Python 3 code to a problem and wait briefly for the verdict. " +
+		Description: "Submit Python 3 or Rust code to a problem and wait briefly for the verdict. " +
 			"If judging takes longer, the result has judged=false; call get_submission with its id later.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in submitCodeInput) (*mcp.CallToolResult, submissionOutput, error) {
 		actor := actorFromContext(ctx)
+		language := domain.SubmissionLanguage(in.Language)
+		if in.Language == "" {
+			language = domain.SubmissionLanguagePython
+		}
 		submission, err := deps.Submissions.Create(ctx, usecase.CreateSubmissionInput{
 			Actor:      actor,
 			ProblemID:  in.ProblemID,
-			Language:   domain.SubmissionLanguagePython,
+			Language:   language,
 			SourceCode: in.SourceCode,
 		})
 		if err != nil {
@@ -118,13 +126,14 @@ func judged(status domain.SubmissionStatus) bool {
 
 func newSubmissionOutput(detail domain.SubmissionDetail) submissionOutput {
 	out := submissionOutput{
-		ID:        detail.ID,
-		ProblemID: detail.ProblemID,
-		Status:    string(detail.Status),
-		Judged:    judged(detail.Status),
-		Score:     detail.Score,
-		CreatedAt: detail.CreatedAt,
-		JudgedAt:  detail.JudgedAt,
+		ID:           detail.ID,
+		ProblemID:    detail.ProblemID,
+		Status:       string(detail.Status),
+		Judged:       judged(detail.Status),
+		Score:        detail.Score,
+		CreatedAt:    detail.CreatedAt,
+		JudgedAt:     detail.JudgedAt,
+		CompileError: detail.CompileError,
 	}
 	for _, result := range detail.CaseResults {
 		out.CaseResults = append(out.CaseResults, caseResult{

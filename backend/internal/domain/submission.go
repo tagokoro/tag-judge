@@ -6,6 +6,7 @@ type SubmissionLanguage = ExecutionLanguage
 
 const (
 	SubmissionLanguagePython = ExecutionLanguagePython
+	SubmissionLanguageRust   = ExecutionLanguageRust
 )
 
 type SubmissionStatus string
@@ -41,6 +42,9 @@ type Submission struct {
 	// submitter has no handle.
 	ProblemTitle    string
 	SubmitterHandle string
+	// CompileError is the compiler output of a submission judged CE, filled
+	// by single-submission reads; empty otherwise.
+	CompileError string
 }
 
 // PublicSubmission is what anyone may see about a submission to a public

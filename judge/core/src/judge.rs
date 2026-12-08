@@ -1,6 +1,9 @@
 use crate::compare::output_matches;
 use crate::models::{CaseResult, JudgeRequest, JudgeResult, TestCase, Verdict};
-use crate::runner::{ExecutionOutput, RunRequest, Runner, default_runner};
+use crate::runner::{CompileOutcome, ExecutionOutput, RunRequest, Runner, default_runner};
+
+/// Compiler output kept in the result; rustc can print far more than this.
+const MAX_COMPILE_MESSAGE_BYTES: usize = 64 * 1024;
 
 pub fn run(request: JudgeRequest) -> JudgeResult {
     match default_runner() {
@@ -22,12 +25,29 @@ pub fn run_with_runner(request: JudgeRequest, runner: &dyn Runner) -> JudgeResul
         };
     }
 
+    let program = match runner.compile(request.language, &request.source_code) {
+        Ok(CompileOutcome::Ready(program)) => program,
+        Ok(CompileOutcome::Failed(message)) => {
+            return JudgeResult {
+                verdict: Verdict::CE,
+                case_results: vec![],
+                message: Some(truncate(message, MAX_COMPILE_MESSAGE_BYTES)),
+            };
+        }
+        Err(message) => {
+            return JudgeResult {
+                verdict: Verdict::IE,
+                case_results: vec![],
+                message: Some(message),
+            };
+        }
+    };
+
     let mut case_results = Vec::new();
 
     for (case_index, test_case) in request.test_cases.iter().enumerate() {
         let execution = runner.run(RunRequest {
-            language: request.language,
-            source_code: &request.source_code,
+            program: &program,
             input: &test_case.input,
             time_limit_ms: request.time_limit_ms,
         });
@@ -136,4 +156,31 @@ fn aggregate_verdict(case_results: &[CaseResult]) -> Verdict {
     }
 
     Verdict::IE
+}
+
+fn truncate(mut message: String, max_bytes: usize) -> String {
+    if message.len() > max_bytes {
+        let mut end = max_bytes;
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        message.truncate(end);
+        message.push_str("\n... (truncated)");
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate;
+
+    #[test]
+    fn truncate_keeps_short_messages() {
+        assert_eq!(truncate(String::from("error"), 10), "error");
+    }
+
+    #[test]
+    fn truncate_cuts_on_a_char_boundary() {
+        assert_eq!(truncate(String::from("aあ"), 2), "a\n... (truncated)");
+    }
 }

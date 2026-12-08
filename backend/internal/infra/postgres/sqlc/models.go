@@ -165,6 +165,7 @@ type Submission struct {
 	JudgedAt      pgtype.Timestamptz `json:"judged_at"`
 	TestCasesKey  string             `json:"test_cases_key"`
 	IsPublic      bool               `json:"is_public"`
+	CompileError  pgtype.Text        `json:"compile_error"`
 }
 
 type SubmissionJobOutbox struct {

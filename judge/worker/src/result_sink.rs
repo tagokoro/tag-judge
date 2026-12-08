@@ -150,9 +150,14 @@ impl ResultSink for PostgresResultSink {
                     ));
                 }
             }
+            // Only a compile error has a message worth showing the submitter.
+            let compile_error = match result.result.verdict {
+                Verdict::CE => result.result.message.as_deref(),
+                _ => None,
+            };
             tx.execute(
-                "UPDATE submissions SET status = $2, score = $3, judged_at = now() WHERE id = $1",
-                &[&id, &status, &result.score],
+                "UPDATE submissions SET status = $2, score = $3, compile_error = $4, judged_at = now() WHERE id = $1",
+                &[&id, &status, &result.score, &compile_error],
             )
             .await
             .map_err(|e| format!("finalize submission {id}: {e}"))?;

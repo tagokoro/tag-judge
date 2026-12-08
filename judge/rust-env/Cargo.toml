@@ -1,0 +1,45 @@
+# Crates a Rust submission may use. The judge never runs this package: it only
+# builds the dependencies once (build.sh) so that rustc can link submissions
+# against them with --extern. The set follows AtCoder's 2023 language update.
+[package]
+name = "tag-judge-rust-env"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ac-library-rs = "=0.1.1"
+ascii = "=1.1.0"
+bitset-fixed = "=0.1.0"
+either = "=1.8.1"
+fixedbitset = "=0.4.2"
+im-rc = "=15.1.0"
+indexmap = "=2.0.0"
+itertools = "=0.11.0"
+itertools-num = "=0.1.3"
+lazy_static = "=1.4.0"
+maplit = "=1.0.2"
+memoise = "=0.3.2"
+num = "=0.4.1"
+num-bigint = "=0.4.3"
+num-complex = "=0.4.3"
+num-integer = "=0.1.45"
+num-rational = "=0.4.1"
+num-traits = "=0.2.15"
+once_cell = "=1.18.0"
+ordered-float = "=3.7.0"
+permutohedron = "=0.2.4"
+petgraph = "=0.6.3"
+proconio = { version = "=0.4.5", features = ["derive"] }
+rand = { version = "=0.8.5", features = ["small_rng"] }
+rand_chacha = "=0.3.1"
+rand_pcg = "=0.3.1"
+regex = "=1.9.1"
+rustc-hash = "=1.1.0"
+smallvec = { version = "=1.11.0", features = ["const_generics", "union"] }
+static_assertions = "=1.1.0"
+superslice = "=1.0.0"
+text_io = "=0.1.12"
+
+[profile.release]
+opt-level = 3

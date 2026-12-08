@@ -2,6 +2,8 @@
 // `import type` everywhere and never loaded at runtime, which also keeps the
 // Node test runner happy.
 
+import type { SubmissionLanguage } from "./languages";
+
 export type Visibility = "public" | "private";
 export type Role = "user" | "author" | "admin";
 
@@ -198,10 +200,12 @@ export interface SubmissionDetail {
   judged_at: string | null;
   /** Empty while pending or running. */
   case_results: SubmissionCaseResult[];
+  /** Compiler output when the status is ce, otherwise null. */
+  compile_error: string | null;
 }
 
 export interface CreateSubmissionInput {
-  language: "python";
+  language: SubmissionLanguage;
   source_code: string;
 }
 

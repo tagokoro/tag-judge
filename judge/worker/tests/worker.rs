@@ -250,3 +250,72 @@ async fn returns_ie_when_test_cases_json_is_invalid() {
             .contains("failed to parse test cases JSON")
     );
 }
+
+fn rustc_available() -> bool {
+    std::process::Command::new("rustc")
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+#[tokio::test]
+async fn rust_job_is_compiled_once_and_scored() {
+    if !rustc_available() {
+        eprintln!("skipped: rustc is unavailable");
+        return;
+    }
+    let store = MemoryArtifactStore::new(vec![
+        (
+            "submissions/sub_rust_ac/main.rs",
+            include_str!("../examples/submissions/sub_rust_ac/main.rs"),
+        ),
+        (
+            "problems/echo/testcases.json",
+            include_str!("../examples/problems/echo/testcases.json"),
+        ),
+    ]);
+    let mut rust_job = job(
+        "sub_rust_ac",
+        "submissions/sub_rust_ac/main.rs",
+        "problems/echo/testcases.json",
+        1_000,
+    );
+    rust_job.language = Language::Rust;
+
+    let runner = direct_runner();
+    let result = process_job_with_runner(rust_job, &store, &runner).await;
+
+    assert_eq!(result.result.verdict, Verdict::AC, "{:?}", result);
+    assert!(result.score > 0);
+}
+
+#[tokio::test]
+async fn rust_compile_error_scores_zero_and_keeps_compiler_message() {
+    if !rustc_available() {
+        eprintln!("skipped: rustc is unavailable");
+        return;
+    }
+    let store = MemoryArtifactStore::new(vec![
+        ("submissions/sub_rust_ce/main.rs", "fn main() { oops }"),
+        (
+            "problems/echo/testcases.json",
+            include_str!("../examples/problems/echo/testcases.json"),
+        ),
+    ]);
+    let mut rust_job = job(
+        "sub_rust_ce",
+        "submissions/sub_rust_ce/main.rs",
+        "problems/echo/testcases.json",
+        1_000,
+    );
+    rust_job.language = Language::Rust;
+
+    let runner = direct_runner();
+    let result = process_job_with_runner(rust_job, &store, &runner).await;
+
+    assert_eq!(result.result.verdict, Verdict::CE);
+    assert_eq!(result.score, 0);
+    assert!(result.result.case_results.is_empty());
+    assert!(result.result.message.unwrap().contains("oops"));
+}

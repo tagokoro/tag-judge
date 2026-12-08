@@ -5,6 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, type RefObject } from "react";
 import { GOOGLE_LOGIN_PATH, isApiRequestError } from "@/lib/api";
 import { draftKey, isRetryable, submitErrorMessage } from "@/lib/judging";
+import {
+  DEFAULT_LANGUAGE,
+  isSubmissionLanguage,
+  LANGUAGE_STORAGE_KEY,
+  languageLabel,
+  SUBMISSION_LANGUAGES,
+  type SubmissionLanguage,
+} from "@/lib/languages";
 import { problemPath, submissionPath, userPath } from "@/lib/routes";
 import type { ProblemDetail, ProblemSample } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
@@ -169,19 +177,36 @@ function SubmitPanel({
   );
 }
 
-function readDraft(problemId: number): string {
+function readDraft(problemId: number, language: SubmissionLanguage): string {
   try {
-    return window.localStorage.getItem(draftKey(problemId)) ?? "";
+    return window.localStorage.getItem(draftKey(problemId, language)) ?? "";
   } catch {
     return "";
   }
 }
 
-function writeDraft(problemId: number, source: string) {
+function writeDraft(problemId: number, language: SubmissionLanguage, source: string) {
   try {
-    window.localStorage.setItem(draftKey(problemId), source);
+    window.localStorage.setItem(draftKey(problemId, language), source);
   } catch {
     // A draft is a convenience; the editor works without storage.
+  }
+}
+
+function readLanguage(): SubmissionLanguage {
+  try {
+    const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return isSubmissionLanguage(stored) ? stored : DEFAULT_LANGUAGE;
+  } catch {
+    return DEFAULT_LANGUAGE;
+  }
+}
+
+function writeLanguage(language: SubmissionLanguage) {
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+  } catch {
+    // Remembering the language is a convenience too.
   }
 }
 
@@ -196,7 +221,8 @@ function SubmitForm({
   const { client } = useAuth();
   const router = useRouter();
   const { busy, error, run } = useAsyncAction();
-  const [source, setSource] = useState(() => readDraft(problem.id));
+  const [language, setLanguage] = useState(readLanguage);
+  const [source, setSource] = useState(() => readDraft(problem.id, language));
   // Set once the submission is created: the button stays disabled while the
   // page moves to it, so a second click cannot submit the code again.
   const [submitted, setSubmitted] = useState(false);
@@ -208,7 +234,7 @@ function SubmitForm({
       try {
         const submission = await client
           .withSignal(signal)
-          .createSubmission(problem.id, { language: "python", source_code: source }, key);
+          .createSubmission(problem.id, { language, source_code: source }, key);
         idempotencyKeyRef.current = null;
         setSubmitted(true);
         router.push(submissionPath(submission.id));
@@ -230,20 +256,44 @@ function SubmitForm({
     <Card title="提出">
       <label className="field">
         <span className="field-label">言語</span>
-        <select value="python" disabled>
-          <option value="python">Python</option>
+        <select
+          value={language}
+          disabled={busy || submitted}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (!isSubmissionLanguage(next)) {
+              return;
+            }
+            // Each language keeps its own draft, so switching never loses code.
+            setLanguage(next);
+            writeLanguage(next);
+            setSource(readDraft(problem.id, next));
+            idempotencyKeyRef.current = null;
+          }}
+        >
+          {SUBMISSION_LANGUAGES.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
         </select>
       </label>
+      {language === "rust" ? (
+        <p className="note">
+          Rust 2021（rustc 最適化あり）。proconio・itertools・ac-library-rs など AtCoder と同等のクレートが使えます。
+        </p>
+      ) : null}
       <div className="field">
         <span className="field-label">コード</span>
         <CodeEditor
           value={source}
           onChange={(next) => {
             setSource(next);
-            writeDraft(problem.id, next);
+            writeDraft(problem.id, language, next);
             idempotencyKeyRef.current = null;
           }}
-          label="コード（Python）"
+          label={`コード（${languageLabel(language)}）`}
+          language={language}
         />
       </div>
       <div className="row">

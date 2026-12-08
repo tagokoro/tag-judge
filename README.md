@@ -1,13 +1,13 @@
 # Tag Judge
 
-Pythonの提出コードを複数のテストケースで判定する、オンラインジャッジ基盤です。GoのHTTP APIが提出を受け付け、SQSを介してRustのWorkerが非同期に実行し、判定結果をPostgreSQLへ保存します。
+PythonとRustの提出コードを複数のテストケースで判定する、オンラインジャッジ基盤です。GoのHTTP APIが提出を受け付け、SQSを介してRustのWorkerが非同期に実行し、判定結果をPostgreSQLへ保存します。
 
 このREADMEは、現在のmainブランチにある実装を説明します。中心となる設計は、**提出受付・ジョブ配送・コード実行・結果保存を分離し、障害や重複配送があっても提出結果を安全に確定すること**です。
 
 ## 現在の機能
 
 - 公開問題の一覧・詳細取得、問題とテストケースの作成・更新・削除
-- Pythonの提出受付、提出一覧・詳細・ケース別結果の取得
+- Python・Rustの提出受付、提出一覧・詳細・ケース別結果の取得（Rustのコンパイルエラーは`ce`とコンパイラ出力で返す）
 - Google OAuthとセッションCookieによる認証、ユーザーの役割に基づく認可
 - グループの作成・取得・メンバー追加
 - 任意の標準入力で実行するCodeRun APIの受付・取得
@@ -81,10 +81,10 @@ APIのusecaseはrepositoryのインターフェースへ依存し、HTTP・Postg
 状態は次のように遷移します。coreのverdictは大文字、DB/APIのstatusは小文字です。
 
 ```text
-pending → running → ac / wa / tle / re / ie
+pending → running → ac / wa / tle / re / ce / ie
 ```
 
-`ce`・`mle`はDBの状態として用意されていますが、現在のPython判定では専用の分類を実装していません。
+`ce`はRustのコンパイル失敗です。`mle`はDBの状態として用意されていますが、専用の分類はまだ実装していません。
 
 ### OutboxでDBとQueueの間の取りこぼしを防ぐ
 
@@ -118,7 +118,7 @@ SQS受信は最大20秒のlong pollingで1件ずつ行います。実行中は10
 
 | 状況 | 現在の扱い |
 | --- | --- |
-| 出力不一致、時間超過、Python例外 | `WA` / `TLE` / `RE`を保存し、メッセージを削除 |
+| 出力不一致、時間超過、実行時エラー、コンパイルエラー | `WA` / `TLE` / `RE` / `CE`を保存し、メッセージを削除 |
 | 不正なartifact JSON、空のケース、不正なケースIDや配点 | 入力が壊れているため`IE`として確定し、保存後に削除 |
 | S3取得失敗、DB接続・保存失敗 | エラーを返し、メッセージを削除しない。visibility timeout後に再配送可能 |
 | Runner内部の失敗 | coreが`IE`を返す。すべての基盤障害が再試行対象になるわけではない |
@@ -129,12 +129,15 @@ SQS受信は最大20秒のlong pollingで1件ずつ行います。実行中は10
 
 ### ケースごとの判定
 
+Rustは最初に1度だけコンパイルし、成功したバイナリを全ケースで使います。コンパイルに失敗すると、ケースを1つも実行せず全体を`CE`（0点）にし、コンパイラ出力（最大64 KiB）を`submissions.compile_error`に保存します。
+
 ケースを順番に実行し、最初の非ACで打ち切ります。例えば`AC → WA`なら、後続ケースを実行せず全体を`WA`にします。全ケースACの場合だけartifactの配点合計を付与し、それ以外は0点です。
 
 | Verdict | 条件 |
 | --- | --- |
 | `TLE` | Runnerが時間超過を検出 |
-| `RE` | Pythonプロセスが正常終了しない。構文エラーも含む |
+| `CE` | Rustのコンパイル失敗、またはコンパイルの時間超過 |
+| `RE` | プロセスが正常終了しない。Pythonの構文エラー、Rustのpanicも含む |
 | `WA` | 正常終了したが標準出力が期待出力と不一致 |
 | `AC` | 正常終了し、標準出力が期待出力と一致 |
 | `IE` | coreやRunner内部のエラー、判定入力の不備 |
@@ -147,16 +150,27 @@ SQS受信は最大20秒のlong pollingで1件ずつ行います。実行中は10
 
 | 環境 | Runner | 動作 |
 | --- | --- | --- |
-| Linux | `IsolateRunner` | `isolate --cg`でPythonを実行。CPU時間とwall timeを制限 |
-| macOSなどLinux以外 | `DirectRunner` | 一時ファイルのPythonを直接実行し、時間超過時に子プロセスをkill |
+| Linux | `IsolateRunner` | `isolate --cg`でコンパイル・実行。CPU時間とwall timeを制限 |
+| macOSなどLinux以外 | `DirectRunner` | 一時ディレクトリでコンパイル・直接実行し、時間超過時に子プロセスをkill |
 
 isolateではCPU時間を`timeLimitMs`、wall timeをそれに1秒加えた値に設定します。cgroupメモリ制限は固定の262,144 KBで、問題の`memory_limit_kb`にはまだ連動していません。box IDはファイルロックで確保し、終了時にcleanupします。Linuxでは`isolate`とcgroupを利用できる実行環境が必要で、未導入時にdirectへ自動フォールバックしません。
 
-DirectRunnerは開発用で、未信頼コードを隔離する仕組みを持ちません。また、現在は出力量の制限、厳密なMLE分類、メモリ使用量の記録、複数言語のコンパイル処理などは未実装です。
+### Rustの実行環境
+
+Rustは`rustc --edition=2021 -C opt-level=3`で単一ファイルをコンパイルします（cargoは使いません）。AtCoderの2023年言語アップデート相当のクレート（proconio、itertools、ac-library-rs、num、rand、petgraphなど）を[judge/rust-env](judge/rust-env/Cargo.toml)でバージョン固定し、`judge/rust-env/build.sh`が事前ビルドした rlib を`--extern`で渡します。
+
+| 環境変数 | 意味 | 未設定時 |
+| --- | --- | --- |
+| `JUDGE_RUSTC` | 使う`rustc`。isolateでは絶対パス必須 | PATH上の`rustc` |
+| `JUDGE_RUST_ENV_DIR` | `build.sh`の出力先（`deps/`と`externs.txt`） | 標準ライブラリのみ |
+
+isolateではコンパイルもbox内で行い、`include_str!`などでホストのファイルを読めないようにしています。toolchainとクレートのディレクトリだけを読み取り専用でマウントし、CPU 20秒・wall 30秒・メモリ1 GiB・64プロセスに制限します。AWSのWorkerはrustupを`/opt/rust`に、クレートを`/opt/tag-judge-rust`に入れます（初回起動時のビルドがその分長くなります）。
+
+DirectRunnerは開発用で、未信頼コードを隔離する仕組みを持ちません。また、現在は出力量の制限、厳密なMLE分類、メモリ使用量の記録などは未実装です。
 
 ### 結果の公開範囲
 
-`GET /api/v1/submissions/{submission_id}`は、提出者本人または管理者が取得できます。`pending` / `running`では`case_results: []`、完了後は実行済みケースのID・status・時間・メモリを返します。未実行ケースは含めず、現在は`memory_kb`が`null`になります。
+`GET /api/v1/submissions/{submission_id}`は、提出者本人または管理者が取得できます。`pending` / `running`では`case_results: []`、完了後は実行済みケースのID・status・時間・メモリを返します。`ce`のときは`compile_error`にコンパイラ出力を返します（それ以外は`null`）。未実行ケースは含めず、現在は`memory_kb`が`null`になります。
 
 DBにはstdout/stderrも保存しますが、隠しテストを保護するため、詳細APIでは入力・期待出力・stdout・stderrを管理者にも返しません。
 

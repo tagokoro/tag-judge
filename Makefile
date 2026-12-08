@@ -99,5 +99,9 @@ frontend-typecheck: ## Run frontend TypeScript check
 frontend-build: ## Build the Next.js app
 	cd $(WEB_DIR) && npm run build
 
+.PHONY: rust-env
+rust-env: ## Build the crates Rust submissions may use (judge/rust-env/target/judge-env)
+	judge/rust-env/build.sh
+
 .PHONY: frontend-check
 frontend-check: frontend-lint frontend-typecheck frontend-build ## Run frontend lint, typecheck, and build

@@ -1712,7 +1712,7 @@ components:
       properties:
         language:
           type: string
-          enum: [python]
+          enum: [python, rust]
         source_code:
           type: string
           minLength: 1
@@ -1744,7 +1744,7 @@ components:
           format: uuid
         language:
           type: string
-          enum: [python]
+          enum: [python, rust]
         source_code:
           type: string
         stdin:
@@ -1788,7 +1788,7 @@ components:
       properties:
         language:
           type: string
-          enum: [python]
+          enum: [python, rust]
         source_code:
           type: string
           minLength: 1
@@ -1817,7 +1817,7 @@ components:
           format: int64
         language:
           type: string
-          enum: [python]
+          enum: [python, rust]
         source_code_key:
           type: string
         status:
@@ -1862,7 +1862,7 @@ components:
       description: |
         May be read by anyone when public, so it carries no user id and no
         storage key; the submitter is named by handle.
-      required: [id, problem_id, problem_title, submitter, language, source_code, status, score, is_public, created_at, judged_at, case_results]
+      required: [id, problem_id, problem_title, submitter, language, source_code, status, score, is_public, created_at, judged_at, case_results, compile_error]
       properties:
         id:
           type: integer
@@ -1877,7 +1877,7 @@ components:
           description: The submitter's handle, or null when they have none.
         language:
           type: string
-          enum: [python]
+          enum: [python, rust]
         source_code:
           type: string
         status:
@@ -1903,6 +1903,11 @@ components:
             Cases not executed after an early failure are omitted.
           items:
             $ref: "#/components/schemas/SubmissionCaseResult"
+        compile_error:
+          type: [string, "null"]
+          description: |
+            Compiler output (truncated to 64 KiB) when status is ce, otherwise null.
+            Readable by whoever may read source_code.
     ProblemSample:
       type: object
       required: [input, output]
@@ -1939,7 +1944,7 @@ components:
           type: string
         language:
           type: string
-          enum: [python]
+          enum: [python, rust]
         status:
           type: string
           enum: [pending, running, ac, wa, tle, mle, re, ce, ie]

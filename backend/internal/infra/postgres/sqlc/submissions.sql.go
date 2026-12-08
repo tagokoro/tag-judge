@@ -90,7 +90,7 @@ func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionPara
 
 const getSubmission = `-- name: GetSubmission :one
 SELECT s.id, s.user_id::text AS user_id, s.problem_id, s.language, s.source_code_key, s.test_cases_key, s.status, s.score, s.is_public, s.created_at, s.judged_at,
-       p.title AS problem_title, up.handle AS submitter_handle
+       p.title AS problem_title, up.handle AS submitter_handle, s.compile_error
 FROM submissions s
 JOIN problems p ON p.id = s.problem_id
 LEFT JOIN user_profiles up ON up.user_id = s.user_id
@@ -111,6 +111,7 @@ type GetSubmissionRow struct {
 	JudgedAt        pgtype.Timestamptz `json:"judged_at"`
 	ProblemTitle    string             `json:"problem_title"`
 	SubmitterHandle pgtype.Text        `json:"submitter_handle"`
+	CompileError    pgtype.Text        `json:"compile_error"`
 }
 
 // Reads name the problem and the submitter (by handle, when they have one).
@@ -131,6 +132,7 @@ func (q *Queries) GetSubmission(ctx context.Context, id int64) (GetSubmissionRow
 		&i.JudgedAt,
 		&i.ProblemTitle,
 		&i.SubmitterHandle,
+		&i.CompileError,
 	)
 	return i, err
 }

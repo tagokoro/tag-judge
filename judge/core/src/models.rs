@@ -41,6 +41,7 @@ pub struct CaseResult {
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     Python,
+    Rust,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
