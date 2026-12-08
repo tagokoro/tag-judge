@@ -255,6 +255,9 @@ type submissionDetailResponse struct {
 	CreatedAt    time.Time                      `json:"created_at"`
 	JudgedAt     *time.Time                     `json:"judged_at"`
 	CaseResults  []submissionCaseResultResponse `json:"case_results"`
+	// CompileError is null unless the submission was judged CE. It shows
+	// only the submitter's own source, so it is as public as source_code.
+	CompileError *string `json:"compile_error"`
 }
 
 type submissionCaseResultResponse struct {
@@ -287,5 +290,6 @@ func newSubmissionDetailResponse(detail domain.SubmissionDetail) submissionDetai
 		CreatedAt:    detail.CreatedAt,
 		JudgedAt:     detail.JudgedAt,
 		CaseResults:  results,
+		CompileError: optionalString(detail.CompileError),
 	}
 }

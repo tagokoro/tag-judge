@@ -14,6 +14,35 @@ import (
 	"github.com/tagokoro/tag-judge/backend/internal/domain"
 )
 
+func TestGetSubmissionDetailsRouteShowsCompileError(t *testing.T) {
+	judgedAt := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	repo := &fakeSubmissionRepository{
+		submission: &domain.Submission{
+			ID: 8, UserID: routerUserID, ProblemID: 42,
+			Language: domain.SubmissionLanguageRust, SourceCodeKey: "submissions/8/main.rs",
+			Status: domain.SubmissionStatusCE, JudgedAt: &judgedAt,
+			CompileError: "error[E0425]: cannot find value `oops`",
+		},
+	}
+	router := newTestRouterWithRepositories(newRouterGroupRepository(), repo)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/submissions/8", nil)
+	setAuth(req, "user")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", res.Code, res.Body)
+	}
+	var body struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Data["language"] != "rust" || body.Data["status"] != "ce" || body.Data["compile_error"] != "error[E0425]: cannot find value `oops`" {
+		t.Fatalf("detail = %v, want the rust CE with its compiler output", body.Data)
+	}
+}
+
 func TestGetSubmissionDetailsRoute(t *testing.T) {
 	judgedAt := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	zero, runtime, memory := 0, 25, 1024
@@ -46,7 +75,7 @@ func TestGetSubmissionDetailsRoute(t *testing.T) {
 	if body.Data["id"] != float64(7) || body.Data["status"] != "wa" || body.Data["score"] != float64(1) || body.Data["judged_at"] != "2026-10-04T12:00:00Z" {
 		t.Fatalf("submission metadata was not preserved: %v", body.Data)
 	}
-	if body.Data["source_code"] != "print(1)" || body.Data["problem_title"] != "A + B" || body.Data["submitter"] != "seed-author" || body.Data["is_public"] != false {
+	if body.Data["source_code"] != "print(1)" || body.Data["problem_title"] != "A + B" || body.Data["submitter"] != "seed-author" || body.Data["is_public"] != false || body.Data["compile_error"] != nil {
 		t.Fatalf("detail = %v, want source, problem title, and submitter handle", body.Data)
 	}
 	for _, internal := range []string{"user_id", "source_code_key", "test_cases_key"} {

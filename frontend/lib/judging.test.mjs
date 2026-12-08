@@ -35,8 +35,10 @@ test("a missing problem falls back to the generic error", () => {
   assert.equal(submitErrorMessage({ status: 500, code: "INTERNAL_ERROR" }), null);
 });
 
-test("drafts are kept per problem", () => {
+test("drafts are kept per problem and language", () => {
   assert.equal(draftKey(42), "tag-judge:draft:problem:42");
+  assert.equal(draftKey(42, "python"), "tag-judge:draft:problem:42");
+  assert.equal(draftKey(42, "rust"), "tag-judge:draft:problem:42:rust");
   assert.notEqual(draftKey(1), draftKey(2));
 });
 

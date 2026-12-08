@@ -70,7 +70,12 @@ export function isRetryable(error: ErrorLike): boolean {
   return error.status === undefined || error.status >= 500;
 }
 
-/** Source drafts are kept per problem in localStorage under this key. */
-export function draftKey(problemId: number): string {
-  return `tag-judge:draft:problem:${problemId}`;
+/**
+ * Source drafts are kept per problem and language in localStorage under this
+ * key. Python keeps the key it had before other languages, so older drafts
+ * still load.
+ */
+export function draftKey(problemId: number, language: string = "python"): string {
+  const key = `tag-judge:draft:problem:${problemId}`;
+  return language === "python" ? key : `${key}:${language}`;
 }

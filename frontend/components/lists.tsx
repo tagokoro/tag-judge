@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { descriptionSummary, formatDateTime, statusLabel, statusTone } from "@/lib/format";
+import { languageLabel } from "@/lib/languages";
 import { libraryPath, problemPath, submissionPath, userPath } from "@/lib/routes";
 import type { Library, Problem } from "@/lib/types";
 import { VisibilityBadge } from "./ui";
@@ -137,7 +138,7 @@ export function SubmissionTable({
                 )}
               </td>
             ) : null}
-            <td data-label="言語">{submission.language}</td>
+            <td data-label="言語">{languageLabel(submission.language)}</td>
             <td data-label="結果">
               <span className={`status status-${statusTone(submission.status)}`}>
                 {statusLabel(submission.status)}

@@ -2,9 +2,23 @@
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <api-base-url> <existing-user-uuid>" >&2
+  echo "usage: [SMOKE_LANGUAGE=python|rust] $0 <api-base-url> <existing-user-uuid>" >&2
   exit 2
 fi
+
+# The Rust program reads with proconio, so it also checks the bundled crates.
+case "${SMOKE_LANGUAGE:-python}" in
+  python)
+    submission_body='{"language":"python","source_code":"print(input())"}'
+    ;;
+  rust)
+    submission_body='{"language":"rust","source_code":"use proconio::input;\nfn main() {\n    input! { s: String }\n    println!(\"{}\", s);\n}\n"}'
+    ;;
+  *)
+    echo "SMOKE_LANGUAGE must be python or rust" >&2
+    exit 2
+    ;;
+esac
 
 api_base_url="${1%/}"
 user_id="$2"
@@ -56,10 +70,7 @@ api_request POST "/api/v1/problems/$problem_id/test-cases" '{
 
 api_request PATCH "/api/v1/problems/$problem_id" '{"visibility":"public"}' >/dev/null
 
-submission_response="$(api_request POST "/api/v1/problems/$problem_id/submissions" '{
-  "language":"python",
-  "source_code":"print(input())"
-}')"
+submission_response="$(api_request POST "/api/v1/problems/$problem_id/submissions" "$submission_body")"
 submission_id="$(printf '%s' "$submission_response" | json_field id)"
 
 for _ in $(seq 1 60); do

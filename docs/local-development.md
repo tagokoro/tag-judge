@@ -102,6 +102,13 @@ export JUDGE_STORAGE_BUCKET=judge-storage
 cargo run
 ```
 
+Rust の提出を判定するには、提出が使えるクレート（proconio、ac-library-rs など）を一度ビルドし、その出力先を `JUDGE_RUST_ENV_DIR` で渡す。未設定でも Rust は判定できるが、標準ライブラリしか使えない。`rustc` は PATH 上のものを使う（`JUDGE_RUSTC` で変更できる）。
+
+```sh
+make rust-env
+export JUDGE_RUST_ENV_DIR="$PWD/../rust-env/target/judge-env"   # judge/worker から見たパス
+```
+
 API と Worker は必ず LocalStack を明示指定する（実 AWS へフォールバックさせない）。
 
 ```sh

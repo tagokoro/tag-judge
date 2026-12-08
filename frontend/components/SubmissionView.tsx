@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { formatDateTime, statusLabel, statusTone } from "@/lib/format";
 import { isJudging } from "@/lib/judging";
+import { languageLabel } from "@/lib/languages";
 import { problemPath, userPath } from "@/lib/routes";
 import type { SubmissionDetail } from "@/lib/types";
 import { CodeView } from "./CodeEditor";
@@ -52,7 +53,7 @@ export function SubmissionView({ submissionId, initial }: { submissionId: number
           <dt>提出者</dt>
           <dd>{data.submitter ? <Link href={userPath(data.submitter)}>@{data.submitter}</Link> : <span className="muted">—</span>}</dd>
           <dt>言語</dt>
-          <dd>{data.language}</dd>
+          <dd>{languageLabel(data.language)}</dd>
           <dt>提出日時</dt>
           <dd className="num">{formatDateTime(data.created_at)}</dd>
           <dt>得点</dt>
@@ -88,9 +89,18 @@ export function SubmissionView({ submissionId, initial }: { submissionId: number
         </Card>
       ) : null}
 
+      {data.compile_error ? (
+        <Card title="コンパイルエラー">
+          {/* Compiler output quotes the source: shown as text, never as HTML. */}
+          <pre className="source-view" aria-label="コンパイラの出力">
+            {data.compile_error}
+          </pre>
+        </Card>
+      ) : null}
+
       <Card title="コード">
         {/* Source is untrusted text: CodeMirror shows it as text, never as HTML. */}
-        <CodeView value={data.source_code} label="提出したコード" />
+        <CodeView value={data.source_code} label="提出したコード" language={data.language} />
       </Card>
     </div>
   );

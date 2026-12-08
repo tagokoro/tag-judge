@@ -1,0 +1,8 @@
+{
+  "language": "rust",
+  "sourceCode": "use proconio::input;\nfn main() {\n    input! { a: i64, b: i64 }\n    println!(\"{}\", a + b);\n}\n",
+  "timeLimitMs": 1000,
+  "testCases": [
+    { "input": "1 2\n", "expectedOutput": "3\n" }
+  ]
+}

@@ -58,6 +58,29 @@ func TestCreateSubmission(t *testing.T) {
 	}
 }
 
+func TestCreateRustSubmission(t *testing.T) {
+	storage := &fakeSubmissionSourceCodeStorage{}
+	admission := &fakeAdmissionControl{createSubmissionResult: &domain.Submission{ID: 1, UserID: testUserID, ProblemID: 42, Status: domain.SubmissionStatusPending}}
+	uc := NewSubmissionUsecase(&fakeSubmissionRepository{}, &submissionProblemRepository{}, storage, admission, 255)
+
+	_, err := uc.Create(context.Background(), CreateSubmissionInput{
+		Actor:      submissionTestActor(domain.UserRoleUser),
+		ProblemID:  42,
+		Language:   domain.SubmissionLanguageRust,
+		SourceCode: "fn main() {}",
+	})
+	if err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+	params := admission.createSubmissionParams
+	if params.Language != domain.SubmissionLanguageRust || !strings.HasSuffix(params.SourceCodeKey, ".rs") {
+		t.Fatalf("create params = %+v, want a rust submission stored as .rs", params)
+	}
+	if storage.putParams.Language != domain.SubmissionLanguageRust {
+		t.Fatalf("storage params = %+v", storage.putParams)
+	}
+}
+
 func TestCreateSubmissionLanguage(t *testing.T) {
 	submissions := &fakeSubmissionRepository{}
 	problems := &submissionProblemRepository{}

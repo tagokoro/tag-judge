@@ -160,6 +160,7 @@ func (r *SubmissionRepository) FindByID(ctx context.Context, id int64) (*domain.
 	}
 
 	submission := newSubmission(row.ID, row.UserID, row.ProblemID, row.Language, row.SourceCodeKey, row.TestCasesKey, row.Status, row.Score, row.IsPublic, row.CreatedAt, row.JudgedAt, row.ProblemTitle, row.SubmitterHandle)
+	submission.CompileError = row.CompileError.String
 	return &submission, nil
 }
 

@@ -1,8 +1,10 @@
+use std::path::PathBuf;
+
 use judge_core::{
     compare::output_matches,
     judge,
     models::{JudgeRequest, Language, TestCase, Verdict},
-    runner::direct::DirectRunner,
+    runner::{direct::DirectRunner, rust::RustToolchain},
 };
 
 fn request(source_code: &str, test_cases: Vec<TestCase>) -> JudgeRequest {
@@ -94,4 +96,144 @@ fn compare_ignores_only_trailing_whitespace() {
     assert!(output_matches("hello\n", "hello"));
     assert!(output_matches("hello   \n", "hello"));
     assert!(!output_matches("hello  world\n", "hello world\n"));
+}
+
+fn rustc_available() -> bool {
+    std::process::Command::new(RustToolchain::from_env().rustc())
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn rust_request(source_code: &str, test_cases: Vec<TestCase>) -> JudgeRequest {
+    JudgeRequest {
+        language: Language::Rust,
+        ..request(source_code, test_cases)
+    }
+}
+
+const RUST_ECHO: &str = r#"
+use std::io::Read;
+fn main() {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).unwrap();
+    print!("{}", input);
+}
+"#;
+
+#[test]
+fn rust_accepts_all_cases_when_outputs_match() {
+    if !rustc_available() {
+        eprintln!("skipped: rustc is unavailable");
+        return;
+    }
+
+    let result = run_direct(rust_request(
+        RUST_ECHO,
+        vec![case("hello\n", "hello\n"), case("world\n", "world\n")],
+    ));
+
+    assert_eq!(result.verdict, Verdict::AC);
+    assert_eq!(result.case_results.len(), 2);
+}
+
+#[test]
+fn rust_returns_wa_when_output_differs() {
+    if !rustc_available() {
+        eprintln!("skipped: rustc is unavailable");
+        return;
+    }
+
+    let result = run_direct(rust_request(RUST_ECHO, vec![case("hello\n", "HELLO\n")]));
+
+    assert_eq!(result.verdict, Verdict::WA);
+}
+
+#[test]
+fn rust_returns_re_when_program_panics() {
+    if !rustc_available() {
+        eprintln!("skipped: rustc is unavailable");
+        return;
+    }
+
+    let result = run_direct(rust_request(
+        "fn main() { panic!(\"boom\"); }",
+        vec![case("\n", "\n")],
+    ));
+
+    assert_eq!(result.verdict, Verdict::RE);
+    assert!(result.case_results[0].stderr.contains("boom"));
+}
+
+#[test]
+fn rust_returns_tle_when_time_limit_is_exceeded() {
+    if !rustc_available() {
+        eprintln!("skipped: rustc is unavailable");
+        return;
+    }
+
+    let mut judge_request = rust_request(
+        "fn main() { loop { std::hint::black_box(()); } }",
+        vec![case("\n", "\n")],
+    );
+    judge_request.time_limit_ms = 100;
+
+    let result = run_direct(judge_request);
+
+    assert_eq!(result.verdict, Verdict::TLE);
+}
+
+#[test]
+fn rust_returns_ce_with_compiler_output_and_runs_no_case() {
+    if !rustc_available() {
+        eprintln!("skipped: rustc is unavailable");
+        return;
+    }
+
+    let result = run_direct(rust_request(
+        "fn main() { let x: i32 = \"no\"; }",
+        vec![case("\n", "\n")],
+    ));
+
+    assert_eq!(result.verdict, Verdict::CE);
+    assert!(result.case_results.is_empty());
+    assert!(result.message.unwrap().contains("mismatched types"));
+}
+
+#[test]
+fn rust_ie_when_rustc_is_missing() {
+    let runner = DirectRunner::with_rust_toolchain(RustToolchain::new(
+        PathBuf::from("/nonexistent/rustc"),
+        None,
+    ));
+
+    let result = judge::run_with_runner(rust_request(RUST_ECHO, vec![case("\n", "\n")]), &runner);
+
+    assert_eq!(result.verdict, Verdict::IE);
+}
+
+// Needs the bundled crates: run judge/rust-env/build.sh and point
+// JUDGE_RUST_ENV_DIR at its output.
+#[test]
+fn rust_links_bundled_crates() {
+    if !rustc_available() || RustToolchain::from_env().env_dir().is_none() {
+        eprintln!("skipped: rustc or JUDGE_RUST_ENV_DIR is unavailable");
+        return;
+    }
+
+    let result = run_direct(rust_request(
+        r#"
+use itertools::Itertools;
+use proconio::input;
+fn main() {
+    input! { n: usize, a: [i64; n] }
+    let dsu_ok = { let mut d = ac_library::Dsu::new(2); d.merge(0, 1); d.same(0, 1) };
+    println!("{} {}", a.iter().join(" "), dsu_ok);
+}
+"#,
+        vec![case("3\n1 2 3\n", "1 2 3 true\n")],
+    ));
+
+    assert_eq!(result.verdict, Verdict::AC, "{:?}", result);
 }

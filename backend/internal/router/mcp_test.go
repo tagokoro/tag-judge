@@ -117,6 +117,34 @@ func TestMCPSubmitCodeWaitsForVerdict(t *testing.T) {
 	}
 }
 
+func TestMCPSubmitCodeReturnsRustCompileError(t *testing.T) {
+	judgedAt := time.Now()
+	options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{
+		submission: &domain.Submission{ID: 1, UserID: routerUserID, ProblemID: 1, Language: domain.SubmissionLanguageRust, Status: domain.SubmissionStatusCE, JudgedAt: &judgedAt, CompileError: "error: expected `;`"},
+	})
+	options.mcpSubmitWait = time.Second
+	session := connectMCP(t, newTestRouterWithHandlers(options), bearer(routerAccessToken))
+
+	var result struct {
+		Status       string `json:"status"`
+		CompileError string `json:"compile_error"`
+	}
+	callTool(t, session, "submit_code", map[string]any{"problem_id": 1, "language": "rust", "source_code": "fn main() {"}, &result)
+
+	if result.Status != "ce" || result.CompileError != "error: expected `;`" {
+		t.Fatalf("result = %+v, want the compile error", result)
+	}
+}
+
+func TestMCPSubmitCodeRejectsUnknownLanguage(t *testing.T) {
+	session := connectMCP(t, newTestRouter(), bearer(routerAccessToken))
+
+	msg := callToolError(t, session, "submit_code", map[string]any{"problem_id": 1, "language": "ruby", "source_code": "puts 1"})
+	if !strings.Contains(msg, "INVALID_LANGUAGE") {
+		t.Fatalf("error = %q, want INVALID_LANGUAGE", msg)
+	}
+}
+
 func TestMCPSubmitCodeReturnsPendingAfterWait(t *testing.T) {
 	options := newTestRouterOptions(newRouterGroupRepository(), &fakeSubmissionRepository{
 		submission: &domain.Submission{ID: 1, UserID: routerUserID, ProblemID: 1, Status: domain.SubmissionStatusRunning},

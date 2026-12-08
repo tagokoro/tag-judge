@@ -7,7 +7,7 @@ mod tests {
     use judge_core::{
         judge,
         models::{JudgeRequest, Language, TestCase, Verdict},
-        runner::isolate::IsolateRunner,
+        runner::{isolate::IsolateRunner, rust::RustToolchain},
     };
 
     fn isolate_available() -> bool {
@@ -145,5 +145,69 @@ mod tests {
         assert_eq!(result.verdict, Verdict::TLE);
         assert_eq!(result.case_results.len(), 1);
         assert_eq!(result.case_results[0].verdict, Verdict::TLE);
+    }
+
+    fn rust_available() -> bool {
+        let rustc = RustToolchain::from_env().rustc().to_path_buf();
+        rustc.is_absolute()
+            && Command::new(&rustc)
+                .arg("--version")
+                .output()
+                .map(|output| output.status.success())
+                .unwrap_or(false)
+    }
+
+    fn rust_request(source_code: &str, test_cases: Vec<TestCase>) -> JudgeRequest {
+        JudgeRequest {
+            language: Language::Rust,
+            ..request(source_code, test_cases)
+        }
+    }
+
+    #[test]
+    fn rust_compiles_and_runs_in_the_sandbox() {
+        if !isolate_available() || !rust_available() {
+            eprintln!("skipped: isolate or an absolute JUDGE_RUSTC is unavailable");
+            return;
+        }
+
+        let result = run_isolate(rust_request(
+            "fn main() { let mut s = String::new(); std::io::stdin().read_line(&mut s).unwrap(); print!(\"{}\", s); }",
+            vec![case("hello\n", "hello\n"), case("world\n", "world\n")],
+        ));
+
+        assert_eq!(result.verdict, Verdict::AC, "{:?}", result);
+        assert_eq!(result.case_results.len(), 2);
+    }
+
+    #[test]
+    fn rust_compile_error_is_ce() {
+        if !isolate_available() || !rust_available() {
+            eprintln!("skipped: isolate or an absolute JUDGE_RUSTC is unavailable");
+            return;
+        }
+
+        let result = run_isolate(rust_request(
+            "fn main() { let x: i32 = \"no\"; }",
+            vec![case("\n", "\n")],
+        ));
+
+        assert_eq!(result.verdict, Verdict::CE);
+        assert!(result.case_results.is_empty());
+    }
+
+    #[test]
+    fn rust_compilation_cannot_read_host_files() {
+        if !isolate_available() || !rust_available() {
+            eprintln!("skipped: isolate or an absolute JUDGE_RUSTC is unavailable");
+            return;
+        }
+
+        let result = run_isolate(rust_request(
+            "const S: &str = include_str!(\"/etc/hostname\"); fn main() { print!(\"{}\", S); }",
+            vec![case("\n", "\n")],
+        ));
+
+        assert_eq!(result.verdict, Verdict::CE, "{:?}", result);
     }
 }

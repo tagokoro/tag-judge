@@ -98,6 +98,8 @@ func sourceContentType(language domain.ExecutionLanguage) string {
 	switch language {
 	case domain.ExecutionLanguagePython:
 		return "text/x-python; charset=utf-8"
+	case domain.ExecutionLanguageRust:
+		return "text/x-rust; charset=utf-8"
 	default:
 		return "text/plain; charset=utf-8"
 	}

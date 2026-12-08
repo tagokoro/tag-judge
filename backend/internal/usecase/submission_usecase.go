@@ -58,7 +58,7 @@ func (u *SubmissionUsecase) Create(ctx context.Context, input CreateSubmissionIn
 		return nil, apperror.InvalidInput("INVALID_PROBLEM_ID", "problem_id must be a positive integer")
 	}
 	if !input.Language.Valid() {
-		return nil, apperror.InvalidInput("INVALID_LANGUAGE", "language must be python")
+		return nil, apperror.InvalidInput("INVALID_LANGUAGE", "language must be python or rust")
 	}
 	if err := validateSourceCode(input.SourceCode); err != nil {
 		return nil, err

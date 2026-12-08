@@ -12,16 +12,19 @@ type ExecutionLanguage string
 
 const (
 	ExecutionLanguagePython ExecutionLanguage = "python"
+	ExecutionLanguageRust   ExecutionLanguage = "rust"
 )
 
 func (l ExecutionLanguage) Valid() bool {
-	return l == ExecutionLanguagePython
+	return l == ExecutionLanguagePython || l == ExecutionLanguageRust
 }
 
 func (l ExecutionLanguage) SourceExtension() string {
 	switch l {
 	case ExecutionLanguagePython:
 		return ".py"
+	case ExecutionLanguageRust:
+		return ".rs"
 	default:
 		return ".txt"
 	}

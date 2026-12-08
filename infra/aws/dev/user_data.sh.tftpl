@@ -81,12 +81,22 @@ git checkout "${repository_ref}"
 git pull --ff-only || true
 chown -R "${worker_user}:${worker_user}" /opt/tag-judge
 
-curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain "${rust_toolchain}"
-. /root/.cargo/env
+# The toolchain lives outside /root so that rustc can run inside isolate,
+# which compiles Rust submissions with /opt/rust mounted read-only.
+export RUSTUP_HOME=/opt/rust/rustup
+export CARGO_HOME=/opt/rust/cargo
+curl https://sh.rustup.rs -sSf | sh -s -- -y --no-modify-path --default-toolchain "${rust_toolchain}"
+. /opt/rust/cargo/env
+chmod -R a+rX /opt/rust
+rustc_path="$(rustup which rustc)"
 
 cd /opt/tag-judge/judge/worker
 export CARGO_BUILD_JOBS=1
 cargo build --release --jobs 1
+
+# Crates Rust submissions may use (proconio, ac-library-rs, ...).
+/opt/tag-judge/judge/rust-env/build.sh /opt/tag-judge-rust
+chmod -R a+rX /opt/tag-judge-rust
 
 cat >/etc/systemd/system/judge-worker.service <<'EOF'
 [Unit]
@@ -114,6 +124,15 @@ StandardError=append:/var/log/tag-judge/worker.log
 ExecStopPost=/bin/sh -c 'if [ "$$EXIT_CODE" = exited ] && [ "$$EXIT_STATUS" = 0 ]; then systemctl poweroff; fi'
 [Install]
 WantedBy=multi-user.target
+EOF
+
+# rustc's path depends on the toolchain, so it is filled in here rather than
+# in the quoted unit above. $rustc_path is plain shell, not a template value.
+install -d /etc/systemd/system/judge-worker.service.d
+cat >/etc/systemd/system/judge-worker.service.d/rust.conf <<EOF
+[Service]
+Environment=JUDGE_RUSTC=$rustc_path
+Environment=JUDGE_RUST_ENV_DIR=/opt/tag-judge-rust
 EOF
 
 install -d -m 0750 /var/log/tag-judge

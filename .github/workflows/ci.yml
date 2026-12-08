@@ -63,9 +63,15 @@ jobs:
         run: cargo fmt --check
         working-directory: judge/core
 
+      - name: Build bundled crates for Rust submissions
+        run: ./build.sh
+        working-directory: judge/rust-env
+
       - name: Test judge-core
         run: cargo test
         working-directory: judge/core
+        env:
+          JUDGE_RUST_ENV_DIR: ${{ github.workspace }}/judge/rust-env/target/judge-env
 
       - name: Check judge-worker formatting
         run: cargo fmt --check

@@ -1,6 +1,7 @@
 "use client";
 
 import { python } from "@codemirror/lang-python";
+import { rust } from "@codemirror/lang-rust";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
@@ -39,23 +40,36 @@ const frame = EditorView.theme({
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "rgb(220 240 250 / 0.45)" },
 });
 
-const extensions = [python(), syntaxHighlighting(highlight), frame];
+/** The languages the editor highlights; anything else is shown as Python. */
+export type EditorLanguage = "python" | "rust";
 
-/** Python source editor with syntax highlighting. */
+// Built once per language: CodeMirror reconfigures when the array changes.
+const extensionsByLanguage = {
+  python: [python(), syntaxHighlighting(highlight), frame],
+  rust: [rust(), syntaxHighlighting(highlight), frame],
+};
+
+function extensionsFor(language: string) {
+  return language === "rust" ? extensionsByLanguage.rust : extensionsByLanguage.python;
+}
+
+/** Source editor with syntax highlighting (Python unless told otherwise). */
 export function CodeEditor({
   value,
   onChange,
   label,
+  language = "python",
 }: {
   value: string;
   onChange: (value: string) => void;
   label: string;
+  language?: EditorLanguage;
 }) {
   return (
     <CodeMirror
       value={value}
       onChange={onChange}
-      extensions={extensions}
+      extensions={extensionsFor(language)}
       minHeight="16rem"
       maxHeight="40rem"
       aria-label={label}
@@ -76,7 +90,7 @@ function useInBrowser(): boolean {
  * CodeMirror only draws in the browser, so the server sends a plain <pre> with
  * the same text, which CodeMirror replaces after hydration.
  */
-export function CodeView({ value, label }: { value: string; label: string }) {
+export function CodeView({ value, label, language = "python" }: { value: string; label: string; language?: string }) {
   const inBrowser = useInBrowser();
   if (!inBrowser) {
     return (
@@ -88,7 +102,7 @@ export function CodeView({ value, label }: { value: string; label: string }) {
   return (
     <CodeMirror
       value={value}
-      extensions={extensions}
+      extensions={extensionsFor(language)}
       editable={false}
       readOnly
       aria-label={label}
