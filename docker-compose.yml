@@ -1,3 +1,7 @@
+# Fixed so every worktree uses the same containers and postgres volume instead
+# of one per checkout directory.
+name: tag-judge
+
 services:
   postgres:
     image: postgres:16
