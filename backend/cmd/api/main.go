@@ -174,7 +174,7 @@ func buildJudgeInfra(ctx context.Context, cfg config.Config) (repository.Artifac
 			nil
 	}
 
-	awsConfig, err := judgeinfra.LoadAWSConfig(ctx, cfg.AWSRegion, cfg.AWSEndpointURL)
+	awsConfig, err := judgeinfra.LoadAWSConfig(ctx, cfg.AWSRegion)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -208,7 +208,7 @@ func buildAvatarStorage(ctx context.Context, cfg config.Config) (repository.Avat
 	if !cfg.AWSJudgeInfraEnabled() {
 		return judgeinfra.NewFileAvatarStorage(cfg.SourceCodeRoot), nil
 	}
-	awsConfig, err := judgeinfra.LoadAWSConfig(ctx, cfg.AWSRegion, cfg.AWSEndpointURL)
+	awsConfig, err := judgeinfra.LoadAWSConfig(ctx, cfg.AWSRegion)
 	if err != nil {
 		return nil, err
 	}

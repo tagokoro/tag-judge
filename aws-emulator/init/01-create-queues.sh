@@ -5,17 +5,17 @@ REGION="${AWS_DEFAULT_REGION:-ap-northeast-1}"
 QUEUE_NAME="${JUDGE_SUBMISSIONS_QUEUE_NAME:-judge-submissions}"
 DLQ_NAME="${JUDGE_SUBMISSIONS_DLQ_NAME:-judge-submissions-dlq}"
 
-awslocal sqs create-queue \
+aws sqs create-queue \
   --region "$REGION" \
   --queue-name "$DLQ_NAME"
 
-DLQ_URL="$(awslocal sqs get-queue-url \
+DLQ_URL="$(aws sqs get-queue-url \
   --region "$REGION" \
   --queue-name "$DLQ_NAME" \
   --query 'QueueUrl' \
   --output text)"
 
-DLQ_ARN="$(awslocal sqs get-queue-attributes \
+DLQ_ARN="$(aws sqs get-queue-attributes \
   --region "$REGION" \
   --queue-url "$DLQ_URL" \
   --attribute-names QueueArn \
@@ -33,7 +33,7 @@ cat > "$ATTRIBUTES_FILE" <<EOF
 }
 EOF
 
-awslocal sqs create-queue \
+aws sqs create-queue \
   --region "$REGION" \
   --queue-name "$QUEUE_NAME" \
   --attributes "file://$ATTRIBUTES_FILE"

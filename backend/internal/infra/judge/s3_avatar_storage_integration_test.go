@@ -10,14 +10,14 @@ import (
 	"github.com/tagokoro/tag-judge/backend/internal/apperror"
 )
 
-func TestS3AvatarStorageRoundTripOnLocalStack(t *testing.T) {
-	if os.Getenv("LOCALSTACK_S3_INTEGRATION") != "1" {
-		t.Skip("set LOCALSTACK_S3_INTEGRATION=1 to run against LocalStack")
+func TestS3AvatarStorageRoundTripOnAWSEmulator(t *testing.T) {
+	if os.Getenv("AWS_EMULATOR_S3_INTEGRATION") != "1" {
+		t.Skip("set AWS_EMULATOR_S3_INTEGRATION=1 to run against AWS Emulator")
 	}
 
 	endpoint := os.Getenv("AWS_ENDPOINT_URL")
 	if endpoint == "" {
-		endpoint = "http://localhost:4566"
+		endpoint = "https://127.0.0.1:9297"
 	}
 	bucket := os.Getenv("JUDGE_STORAGE_BUCKET")
 	if bucket == "" {
@@ -29,7 +29,7 @@ func TestS3AvatarStorageRoundTripOnLocalStack(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	cfg, err := LoadAWSConfig(ctx, region, endpoint)
+	cfg, err := LoadAWSConfig(ctx, region)
 	if err != nil {
 		t.Fatalf("LoadAWSConfig returned error: %v", err)
 	}

@@ -1,3 +1,4 @@
+pub mod aws_http;
 pub mod heartbeat;
 pub mod idle;
 pub mod mock_sqs;

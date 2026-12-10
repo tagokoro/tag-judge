@@ -20,10 +20,10 @@ Submissionの判定経路はWorkerまで実装されています。CodeRunはAPI
 ```mermaid
 flowchart TD
     Client[APIクライアント] --> API[Go API Server]
-    API -->|提出コード・テストケースsnapshot| S3[S3 / LocalStack]
+    API -->|提出コード・テストケースsnapshot| S3[S3 / AWS Emulator]
     API -->|SubmissionとOutboxを同時に保存| DB[(PostgreSQL)]
     DB --> Publisher[API内のOutbox Publisher]
-    Publisher --> SQS[SQS / LocalStack]
+    Publisher --> SQS[SQS / AWS Emulator]
     SQS --> Worker[Rust judge-worker]
     S3 -->|artifact取得| Worker
     Worker --> Core[Rust judge-core]
@@ -45,7 +45,7 @@ flowchart TD
 | S3 | 提出コードと不変なテストケースartifactの保存 |
 | SQS | 提出受付と判定実行の間の待ち行列。失敗ジョブはDLQへ移動 |
 
-ローカルではPostgreSQL 16とLocalStackのS3/SQSをDocker Composeで起動し、Go APIとRust Workerをホスト上で実行します。AWSの開発用Terraformには、EC2上のGo APIとRust Worker、RDS、S3、SQS/DLQ、CloudWatchが含まれます。通常はSSM経由でAPIへ接続し、ドメイン設定時はCloudflare Tunnel経由の公開HTTPSエンドポイントも作成できます。
+ローカルではPostgreSQL 16と[AWS Emulator](https://github.com/aws/aws-emulator)のS3/SQSをDocker Composeで起動し、Go APIとRust Workerをホスト上で実行します。AWSの開発用Terraformには、EC2上のGo APIとRust Worker、RDS、S3、SQS/DLQ、CloudWatchが含まれます。通常はSSM経由でAPIへ接続し、ドメイン設定時はCloudflare Tunnel経由の公開HTTPSエンドポイントも作成できます。
 
 ## ジャッジの設計
 
@@ -199,12 +199,13 @@ cp .env.example .env
 set -a
 . ./.env
 set +a
-export AWS_ACCESS_KEY_ID=test
-export AWS_SECRET_ACCESS_KEY=test
 
+# 初回はAWS Emulatorのイメージを公式パッケージからビルドする
 docker compose up -d
-# PostgreSQLとLocalStackがhealthyになったことを確認してから進む
-docker compose ps
+# PostgreSQLとaws-emulatorがhealthy、aws-emulator-initがExited (0)になったことを確認してから進む
+docker compose ps -a
+# AWS Emulatorが起動のたびに作るCAと認証情報を読み込む
+. ./aws-emulator/env.sh
 make migrate-up
 make seed
 make run-api
@@ -212,7 +213,7 @@ make run-api
 
 Makefileは`.env`を読みますが、すべての値を自動で子プロセスへexportするわけではありません。上記の読み込みは、AWS設定や開発用認証設定をAPIにも渡すために行います。
 
-`.env.example`はLocalStackの`http://localhost:4566`を指定しています。APIはbucketとqueueが両方設定されている場合にS3/SQSを利用し、それ以外はファイル保存とログ出力を使います。ログ出力の場合、実際の判定ジョブはQueueへ送られません。
+`.env.example`はAWS Emulatorの`https://127.0.0.1:9297`を指定しています（`localhost`ではS3がvirtual-host形式になり失敗するため`127.0.0.1`を使います）。AWS Emulatorは状態を保存せず、起動のたびにCA証明書と認証情報を作り直して`./.aws-emulator/9297/`へ書き出します。`aws-emulator-init`がqueueとbucketを作り直すので、emulatorを再起動したら`docker compose up -d`を実行し、`. ./aws-emulator/env.sh`を読み込み直してからAPIとWorkerも再起動してください。Linuxでホストのユーザーが1000番でない場合は、`UID_GID="$(id -u):$(id -g)" docker compose up -d`で起動します。APIはbucketとqueueが両方設定されている場合にS3/SQSを利用し、それ以外はファイル保存とログ出力を使います。ログ出力の場合、実際の判定ジョブはQueueへ送られません。
 
 別のターミナルで、ルートから同じ環境設定を読み込み、Workerを起動します。
 
@@ -220,6 +221,7 @@ Makefileは`.env`を読みますが、すべての値を自動で子プロセス
 set -a
 . ./.env
 set +a
+. ./aws-emulator/env.sh
 cargo run --manifest-path judge/worker/Cargo.toml
 ```
 

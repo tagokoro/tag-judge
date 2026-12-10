@@ -154,7 +154,7 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 - 第 2 段階：TagJudge に画像をアップロードできるようにする。
   - 受け付ける画像は PNG / JPEG / WebP で、1 MB まで、縦横 4096 ピクセルまで。形式は `Content-Type` ではなく中身で判定する。
   - サーバーで画像として読み込み直し、中央を正方形に切り取って 256×256 の PNG に変換して保存する。EXIF などのメタデータを消し、画像に見せかけた別のファイルも防ぐ。大きさは展開する前に確かめる。
-  - 保存のたびに新しいランダムな ID（32 桁の hex、`user_profiles.avatar_id`）を付け、今ある S3 / LocalStack のバケットの `avatars/{avatar_id}.png` に置く。AWS を使わないときは `SOURCE_CODE_ROOT` 以下の同じパスに置く。
+  - 保存のたびに新しいランダムな ID（32 桁の hex、`user_profiles.avatar_id`）を付け、今ある S3 / AWS Emulator のバケットの `avatars/{avatar_id}.png` に置く。AWS を使わないときは `SOURCE_CODE_ROOT` 以下の同じパスに置く。
   - Go の API が `/api/v1/avatars/{avatar_id}` で配信する。`Content-Type: image/png`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'` を付ける。画像を変えると URL も変わるので、`Cache-Control: public, max-age=31536000, immutable` にする。
   - 差し替えと削除では、プロフィールを更新してから古いオブジェクトを消す。消すのに失敗してもログだけ出す（残っても害はない）。
   - `GET /me` と `GET /users/{handle}` が `avatar_url`（なければ `null`）を返す。アップロードしていないユーザーには、第 1 段階と同じく頭文字を出す。

@@ -13,3 +13,7 @@ judge/core/src/tmp/
 
 # Agent-generated design notes and plans
 docs/superpowers/
+
+# AWS Emulator CA and per-run credentials (docker compose bind mount)
+.aws-emulator/*
+!.aws-emulator/.gitkeep

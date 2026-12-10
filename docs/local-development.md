@@ -7,8 +7,8 @@
 ```text
 Rust crates: ローカルで実行
 PostgreSQL: Docker
-SQS: LocalStack
-S3: LocalStack
+SQS: AWS Emulator
+S3: AWS Emulator
 ```
 
 `judge-core` は DB / Queue / AWS を知らない判定エンジンとして保つ。  
@@ -19,8 +19,8 @@ S3: LocalStack
 | サービス | ローカル | 本番想定 | 役割 |
 | --- | --- | --- | --- |
 | DB | PostgreSQL 16 | RDS for PostgreSQL | API が管理する永続データ |
-| Queue | LocalStack SQS | Amazon SQS | 判定ジョブの受け渡し |
-| Object Storage | LocalStack S3 | Amazon S3 | 提出コード、テストケース、実行ログなどの保存候補 |
+| Queue | AWS Emulator SQS | Amazon SQS | 判定ジョブの受け渡し |
+| Object Storage | AWS Emulator S3 | Amazon S3 | 提出コード、テストケース、実行ログなどの保存候補 |
 
 Redis は現時点では導入しない。判定ジョブの受け渡しは SQS を本番前提に設計し、キャッシュやセッション管理が必要になった段階で Redis を検討する。
 
@@ -30,6 +30,16 @@ Redis は現時点では導入しない。判定ジョブの受け渡しは SQS 
 cp .env.example .env
 docker compose up -d
 ```
+
+[AWS Emulator](https://github.com/aws/aws-emulator) は公式のビルド済みイメージがないため、初回の `docker compose up` で `aws-emulator/Dockerfile` から公式 RPM を使ってビルドする。emulator は状態を保存しないので、起動のたびに `aws-emulator-init` が queue と bucket を作り直す（`aws-emulator/init/*.sh`）。
+
+emulator は HTTPS のみで、起動のたびに自己署名 CA と認証情報を作り直し、`./.aws-emulator/9297/` に書き出す。ホストで動かす API / Worker / AWS CLI は、リポジトリルートで次を読み込んでから起動する。emulator を再起動した後は読み込み直し、API と Worker も再起動する。
+
+```sh
+. ./aws-emulator/env.sh   # AWS_CA_BUNDLE と AWS_SHARED_CREDENTIALS_FILE を設定する
+```
+
+Linux でホストのユーザーが 1000 番でない場合は、`UID_GID="$(id -u):$(id -g)" docker compose up -d` で起動する（emulator がそのユーザーで `./.aws-emulator` に書き込む）。
 
 状態確認:
 
@@ -61,10 +71,10 @@ user: judge_user
 password: judge_pass
 ```
 
-LocalStack:
+AWS Emulator:
 
 ```text
-endpoint: http://localhost:4566
+endpoint: https://127.0.0.1:9297
 region: ap-northeast-1
 queue: judge-submissions
 dead-letter queue: judge-submissions-dlq
@@ -74,28 +84,30 @@ bucket: judge-storage
 ## 5. Judge Worker の実行
 
 API Server は `JUDGE_STORAGE_BUCKET` と `JUDGE_SUBMISSIONS_QUEUE_NAME` が両方設定されている場合、Submission / CodeRun のソースコードを S3 に保存する。Submission はテストケースも提出時点の内容でS3へスナップショットする。
-どちらかが未設定の場合は、ローカルファイル保存とログ出力 dispatcher を使うため、AWS / LocalStack なしでも API Server は起動できる。
+どちらかが未設定の場合は、ローカルファイル保存とログ出力 dispatcher を使うため、AWS / AWS Emulator なしでも API Server は起動できる。
 
-LocalStack に接続する場合は、API Server と Worker の両方で同じ設定を使う。
+AWS Emulator に接続する場合は、API Server と Worker の両方で同じ設定を使う。
 
 ```sh
+. ./aws-emulator/env.sh
 export AWS_DEFAULT_REGION=ap-northeast-1
-export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ENDPOINT_URL=https://127.0.0.1:9297
 export JUDGE_SUBMISSIONS_QUEUE_NAME=judge-submissions
 export JUDGE_STORAGE_BUCKET=judge-storage
 ```
 
-`judge-worker` は LocalStack SQS の `judge-submissions` から problem execution job を 1 件受信し、LocalStack S3 から提出コードとテストケースの**提出時スナップショット**を取得して `judge-core` で判定する。Worker は PostgreSQL へ判定・ケース別結果・得点を一つのトランザクションで保存してから SQS message を削除する。DB/S3 障害時は削除しないため SQS が再配信する。長時間の判定中は10秒ごとにSQSのVisibility Timeoutを延長する。既に終端状態の submission は冪等にスキップして削除する。
+`judge-worker` は AWS Emulator SQS の `judge-submissions` から problem execution job を 1 件受信し、AWS Emulator S3 から提出コードとテストケースの**提出時スナップショット**を取得して `judge-core` で判定する。Worker は PostgreSQL へ判定・ケース別結果・得点を一つのトランザクションで保存してから SQS message を削除する。DB/S3 障害時は削除しないため SQS が再配信する。長時間の判定中は10秒ごとにSQSのVisibility Timeoutを延長する。既に終端状態の submission は冪等にスキップして削除する。
 
 Submission を作成するトランザクションは、同じDB内の `submission_job_outbox` にもジョブを記録する。API内のpublisherが未送信レコードをSQSへ送信し、成功した後にのみ `dispatched_at` を更新する。SQS一時障害は指数バックオフで再試行するため、DB登録成功とSQS送信の間で提出が失われない。SQS送信成功直後にプロセスが停止した場合は重複送信され得るが、Workerの終端状態チェックとケース結果の一意制約により安全である。
 
-ローカルで LocalStack に接続する場合は、`AWS_ENDPOINT_URL` を明示する。  
+ローカルで AWS Emulator に接続する場合は、`AWS_ENDPOINT_URL` を明示する。  
 `AWS_ENDPOINT_URL` が未設定の場合、worker は AWS 本番の SQS / S3 endpoint に接続する。
 
 ```sh
+. ./aws-emulator/env.sh   # リポジトリルートで読み込む
 cd judge/worker
 export AWS_DEFAULT_REGION=ap-northeast-1
-export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ENDPOINT_URL=https://127.0.0.1:9297
 export JUDGE_SUBMISSIONS_QUEUE_NAME=judge-submissions
 export JUDGE_DATABASE_URL='postgres://judge_user:judge_pass@localhost:5432/judge?sslmode=disable'
 export JUDGE_STORAGE_BUCKET=judge-storage
@@ -118,13 +130,12 @@ export JUDGE_CXX=g++-14
 export JUDGE_CXX_INCLUDE_DIR=~/ac-library
 ```
 
-API と Worker は必ず LocalStack を明示指定する（実 AWS へフォールバックさせない）。
+API と Worker は必ず AWS Emulator を明示指定する（実 AWS へフォールバックさせない）。
 
 ```sh
+. ./aws-emulator/env.sh
 export AWS_DEFAULT_REGION=ap-northeast-1
-export AWS_ACCESS_KEY_ID=test
-export AWS_SECRET_ACCESS_KEY=test
-export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ENDPOINT_URL=https://127.0.0.1:9297
 export JUDGE_STORAGE_BUCKET=judge-storage
 export JUDGE_SUBMISSIONS_QUEUE_NAME=judge-submissions
 ```
@@ -168,7 +179,7 @@ SUBMISSION_DETAILS_TEST_DATABASE_URL='postgres://judge_user:judge_pass@localhost
   go test ./internal/infra/postgres -run TestSubmissionDetailsPostgres -v
 ```
 
-LocalStack へ投入する message body は `ExecutionJob` の JSON とする。problem mode は既存workerとの互換フィールドも含める。
+AWS Emulator へ投入する message body は `ExecutionJob` の JSON とする。problem mode は既存workerとの互換フィールドも含める。
 
 ```json
 {
@@ -193,22 +204,25 @@ LocalStack へ投入する message body は `ExecutionJob` の JSON とする。
 
 ## 6. S3 の動作確認
 
-LocalStack には `judge-storage` bucket を作成する。  
+AWS Emulator には `aws-emulator-init` が `judge-storage` bucket を作成する。  
 `judge-worker` は `JUDGE_STORAGE_BUCKET` で指定された bucket から `sourceCodeKey` と `testCasesKey` を読む。
 
-sample object を put/get する例:
+sample object を put/get する例（ホストの AWS CLI v2 を使う）:
 
 ```sh
-printf 'print("hello")\n' | sudo docker compose exec -T localstack awslocal s3 cp \
+. ./aws-emulator/env.sh
+export AWS_ENDPOINT_URL=https://127.0.0.1:9297 AWS_DEFAULT_REGION=ap-northeast-1
+
+printf 'print("hello")\n' | aws s3 cp \
   - \
   s3://judge-storage/submissions/sub_local_001/main.py
 
 printf '[{"input":"hello\n","expectedOutput":"hello\n"}]\n' | \
-  sudo docker compose exec -T localstack awslocal s3 cp \
+  aws s3 cp \
   - \
   s3://judge-storage/problems/prob_001/testcases.json
 
-sudo docker compose exec -T localstack awslocal s3 cp \
+aws s3 cp \
   s3://judge-storage/submissions/sub_local_001/main.py \
   -
 ```
@@ -216,8 +230,8 @@ sudo docker compose exec -T localstack awslocal s3 cp \
 SQS へメッセージを投入する例:
 
 ```sh
-sudo docker compose exec -T localstack awslocal sqs send-message \
-  --queue-url http://localhost:4566/000000000000/judge-submissions \
+aws sqs send-message \
+  --queue-url https://127.0.0.1:9297/000000000000/judge-submissions \
   --message-body '{
     "submissionId": "sub_local_001",
     "language": "python",

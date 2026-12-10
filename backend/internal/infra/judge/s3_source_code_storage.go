@@ -21,7 +21,7 @@ func NewS3SourceCodeStorage(cfg aws.Config, bucket string, endpointURL string) *
 	return &S3SourceCodeStorage{client: newS3Client(cfg, endpointURL), bucket: bucket}
 }
 
-// newS3Client points the client at endpointURL (LocalStack) when it is set.
+// newS3Client points the client at endpointURL (AWS Emulator) when it is set.
 func newS3Client(cfg aws.Config, endpointURL string) *s3.Client {
 	return s3.NewFromConfig(cfg, func(options *s3.Options) {
 		if endpointURL != "" {

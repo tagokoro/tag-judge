@@ -12,16 +12,16 @@ import (
 	"github.com/tagokoro/tag-judge/backend/internal/repository"
 )
 
-// This check is opt-in because LocalStack is not part of a normal go test run.
+// This check is opt-in because AWS Emulator is not part of a normal go test run.
 // It validates the actual S3 adapter used by the API against the local service.
-func TestS3SourceCodeStorageWritesTestCaseSnapshotToLocalStack(t *testing.T) {
-	if os.Getenv("LOCALSTACK_S3_INTEGRATION") != "1" {
-		t.Skip("set LOCALSTACK_S3_INTEGRATION=1 to run against LocalStack")
+func TestS3SourceCodeStorageWritesTestCaseSnapshotToAWSEmulator(t *testing.T) {
+	if os.Getenv("AWS_EMULATOR_S3_INTEGRATION") != "1" {
+		t.Skip("set AWS_EMULATOR_S3_INTEGRATION=1 to run against AWS Emulator")
 	}
 
 	endpoint := os.Getenv("AWS_ENDPOINT_URL")
 	if endpoint == "" {
-		endpoint = "http://localhost:4566"
+		endpoint = "https://127.0.0.1:9297"
 	}
 	bucket := os.Getenv("JUDGE_STORAGE_BUCKET")
 	if bucket == "" {
@@ -32,7 +32,7 @@ func TestS3SourceCodeStorageWritesTestCaseSnapshotToLocalStack(t *testing.T) {
 		region = "ap-northeast-1"
 	}
 
-	cfg, err := LoadAWSConfig(context.Background(), region, endpoint)
+	cfg, err := LoadAWSConfig(context.Background(), region)
 	if err != nil {
 		t.Fatalf("LoadAWSConfig returned error: %v", err)
 	}

@@ -5,7 +5,7 @@ import "testing"
 func TestLoadAWSJudgeInfraConfig(t *testing.T) {
 	t.Setenv("AWS_DEFAULT_REGION", "us-west-2")
 	t.Setenv("AWS_REGION", "")
-	t.Setenv("AWS_ENDPOINT_URL", "http://localhost:4566")
+	t.Setenv("AWS_ENDPOINT_URL", "https://127.0.0.1:9297")
 	t.Setenv("JUDGE_STORAGE_BUCKET", "judge-storage")
 	t.Setenv("JUDGE_SUBMISSIONS_QUEUE_NAME", "judge-submissions")
 
@@ -17,7 +17,7 @@ func TestLoadAWSJudgeInfraConfig(t *testing.T) {
 	if cfg.AWSRegion != "us-west-2" {
 		t.Fatalf("AWSRegion = %q, want us-west-2", cfg.AWSRegion)
 	}
-	if cfg.AWSEndpointURL != "http://localhost:4566" {
+	if cfg.AWSEndpointURL != "https://127.0.0.1:9297" {
 		t.Fatalf("AWSEndpointURL = %q", cfg.AWSEndpointURL)
 	}
 	if cfg.JudgeStorageBucket != "judge-storage" || cfg.JudgeSubmissionsQueue != "judge-submissions" {

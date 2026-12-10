@@ -1,14 +1,10 @@
 use std::env;
 
 use aws_config::BehaviorVersion;
-use aws_sdk_sqs::{
-    Client, Config,
-    config::{Credentials, Region},
-};
-use aws_smithy_runtime::client::http::hyper_014::HyperClientBuilder;
-use hyper_rustls::HttpsConnectorBuilder;
+use aws_sdk_sqs::{Client, config::Region};
 
 use crate::{
+    aws_http::endpoint_http_client,
     heartbeat::{HeartbeatFuture, VisibilityExtender},
     models::JudgeJob,
 };
@@ -59,7 +55,7 @@ impl SqsQueueConfig {
 impl SqsQueue {
     pub async fn connect(queue_config: SqsQueueConfig) -> Result<Self, String> {
         let client = match queue_config.endpoint_url {
-            Some(endpoint_url) => localstack_client(&queue_config.region, endpoint_url),
+            Some(endpoint_url) => emulator_client(&queue_config.region, endpoint_url).await?,
             None => aws_client(&queue_config.region).await,
         };
 
@@ -149,25 +145,16 @@ impl VisibilityExtender for SqsQueue {
     }
 }
 
-fn localstack_client(region: &str, endpoint_url: String) -> Client {
-    // LocalStack uses an HTTP endpoint and accepts dummy static credentials.
-    let https_connector = HttpsConnectorBuilder::new()
-        .with_webpki_roots()
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .build();
-    let http_client = HyperClientBuilder::new().build(https_connector);
-
-    let sdk_config = Config::builder()
-        .behavior_version_latest()
+async fn emulator_client(region: &str, endpoint_url: String) -> Result<Client, String> {
+    // Credentials come from the default chain (AWS_SHARED_CREDENTIALS_FILE for AWS Emulator).
+    let sdk_config = aws_config::defaults(BehaviorVersion::latest())
         .region(Region::new(region.to_string()))
         .endpoint_url(endpoint_url)
-        .credentials_provider(Credentials::new("test", "test", None, None, "localstack"))
-        .http_client(http_client)
-        .build();
+        .http_client(endpoint_http_client()?)
+        .load()
+        .await;
 
-    Client::from_conf(sdk_config)
+    Ok(Client::new(&sdk_config))
 }
 
 async fn aws_client(region: &str) -> Client {

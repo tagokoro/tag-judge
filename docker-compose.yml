@@ -17,21 +17,52 @@ services:
       timeout: 5s
       retries: 5
 
-  localstack:
-    image: localstack/localstack:3
-    container_name: judge-localstack
+  # AWS Emulator keeps no state and regenerates its CA and credentials on every
+  # start. They are written to ./.aws-emulator/9297 for the host API and Worker.
+  aws-emulator:
+    build: ./aws-emulator
+    image: judge-aws-emulator:dev
+    container_name: judge-aws-emulator
+    command: ["-p", "9297"]
+    # The emulator writes its files into the bind mount as this user.
+    user: "${UID_GID:-1000:1000}"
     environment:
-      SERVICES: sqs,s3
-      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-northeast-1}
+      EMULATOR_TELEMETRY: "off"
     ports:
-      - "${LOCALSTACK_PORT:-4566}:4566"
+      - "127.0.0.1:${AWS_EMULATOR_PORT:-9297}:9297"
     volumes:
-      - ./localstack/init:/etc/localstack/init/ready.d:ro
+      - ./.aws-emulator:/home/emulator/.aws/emulator
+    mem_limit: 2g
+    memswap_limit: 2g
     healthcheck:
-      test: ["CMD-SHELL", "awslocal sqs list-queues >/dev/null 2>&1 && awslocal s3 ls >/dev/null 2>&1"]
-      interval: 10s
+      test: ["CMD-SHELL", "curl -sfk https://127.0.0.1:9297/__admin/health >/dev/null"]
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 15
+
+  # Creates the queues and bucket. It shares the emulator's network namespace
+  # because the emulator certificate is only valid for 127.0.0.1 / localhost.
+  aws-emulator-init:
+    image: amazon/aws-cli:2.22.35
+    container_name: judge-aws-emulator-init
+    network_mode: service:aws-emulator
+    depends_on:
+      aws-emulator:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c", "for script in /init/*.sh; do sh \"$$script\" || exit 1; done"]
+    environment:
+      AWS_ENDPOINT_URL: https://127.0.0.1:9297
+      AWS_CA_BUNDLE: /emulator/9297/ca.pem
+      AWS_SHARED_CREDENTIALS_FILE: /emulator/9297/emulator_credentials
+      AWS_CONFIG_FILE: /dev/null
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-northeast-1}
+      JUDGE_SUBMISSIONS_QUEUE_NAME: ${JUDGE_SUBMISSIONS_QUEUE_NAME:-judge-submissions}
+      JUDGE_SUBMISSIONS_DLQ_NAME: ${JUDGE_SUBMISSIONS_DLQ_NAME:-judge-submissions-dlq}
+      JUDGE_STORAGE_BUCKET: ${JUDGE_STORAGE_BUCKET:-judge-storage}
+    volumes:
+      - ./.aws-emulator:/emulator:ro
+      - ./aws-emulator/init:/init:ro
+    restart: "no"
 
 volumes:
   postgres_data:

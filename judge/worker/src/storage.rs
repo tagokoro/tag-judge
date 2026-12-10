@@ -1,12 +1,9 @@
 use std::{env, future::Future, pin::Pin};
 
 use aws_config::BehaviorVersion;
-use aws_sdk_s3::{
-    Client, Config,
-    config::{Credentials, Region},
-};
-use aws_smithy_runtime::client::http::hyper_014::HyperClientBuilder;
-use hyper_rustls::HttpsConnectorBuilder;
+use aws_sdk_s3::{Client, config::Region};
+
+use crate::aws_http::endpoint_http_client;
 
 const DEFAULT_REGION: &str = "ap-northeast-1";
 const DEFAULT_BUCKET_NAME: &str = "judge-storage";
@@ -56,7 +53,7 @@ impl S3StorageConfig {
 impl S3Storage {
     pub async fn connect(storage_config: S3StorageConfig) -> Result<Self, String> {
         let client = match storage_config.endpoint_url {
-            Some(endpoint_url) => localstack_client(&storage_config.region, endpoint_url),
+            Some(endpoint_url) => emulator_client(&storage_config.region, endpoint_url).await?,
             None => aws_client(&storage_config.region).await,
         };
 
@@ -88,26 +85,20 @@ impl S3Storage {
     }
 }
 
-fn localstack_client(region: &str, endpoint_url: String) -> Client {
-    // LocalStack uses an HTTP endpoint, path-style S3, and dummy static credentials.
-    let https_connector = HttpsConnectorBuilder::new()
-        .with_webpki_roots()
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .build();
-    let http_client = HyperClientBuilder::new().build(https_connector);
-
-    let sdk_config = Config::builder()
-        .behavior_version_latest()
+async fn emulator_client(region: &str, endpoint_url: String) -> Result<Client, String> {
+    // Credentials come from the default chain (AWS_SHARED_CREDENTIALS_FILE for AWS Emulator).
+    // Path-style keeps the bucket out of the host name, which the emulator certificate lacks.
+    let sdk_config = aws_config::defaults(BehaviorVersion::latest())
         .region(Region::new(region.to_string()))
         .endpoint_url(endpoint_url)
-        .credentials_provider(Credentials::new("test", "test", None, None, "localstack"))
-        .http_client(http_client)
+        .http_client(endpoint_http_client()?)
+        .load()
+        .await;
+    let s3_config = aws_sdk_s3::config::Builder::from(&sdk_config)
         .force_path_style(true)
         .build();
 
-    Client::from_conf(sdk_config)
+    Ok(Client::from_conf(s3_config))
 }
 
 async fn aws_client(region: &str) -> Client {
