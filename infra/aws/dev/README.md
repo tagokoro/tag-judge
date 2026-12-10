@@ -19,8 +19,14 @@ Before planning, create a Secrets Manager secret named `tag-judge/dev/api`
 The existing `judge` database must have all application migrations and a dedicated
 `judge_api` login with application table/sequence privileges, including sessions,
 code runs, submission snapshots and the submission job outbox. This stack does not
-create DB users, grant privileges, run migrations, or change passwords. Do not use
-the administrator or worker credentials. Use the default Secrets Manager encryption
+create DB users or change passwords. Migrations are applied separately: the
+`DB migrate` workflow (`.github/workflows/db-migrate.yml`) runs
+`scripts/rds_migrate.sh up` as the RDS master user through an SSM port forward on
+the API instance whenever `backend/db/migrations` changes on `main`, and warns
+about tables `judge_api` has no privileges on. Grants for new tables belong in the
+migration that creates them. Run `scripts/rds_migrate.sh status` (or `grants`)
+locally to inspect the database. Do not use the administrator or worker
+credentials in the API secret. Use the default Secrets Manager encryption
 key; a customer-managed key needs a separate scoped `kms:Decrypt` grant.
 
 The shared `scripts/configure_service_env.py` copies the complete URL unchanged;

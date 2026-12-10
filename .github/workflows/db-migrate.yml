@@ -1,0 +1,83 @@
+name: DB migrate
+
+# Applies backend/db/migrations to the dev RDS whenever they change on main,
+# through an SSM port forward on the API instance. The API is redeployed only
+# when its instance is replaced, so migrations reach the DB before the code that
+# needs them; they must keep the running API working (see CLAUDE.md).
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/db-migrate.yml"
+      - "backend/db/migrations/**"
+      - "infra/aws/dev/scripts/rds_migrate.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+  MIGRATE_VERSION: v4.19.1
+  MIGRATE_SHA256: 2ac648fbd1b127b69ab5a7b33cf96212178f71e22379fc50573630c6f4c7ce18
+  SESSION_MANAGER_PLUGIN_VERSION: 1.2.835.0
+
+jobs:
+  migrate:
+    name: Migrate dev RDS
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install migrate, Session Manager plugin and PostgreSQL client
+        run: |
+          curl -sSfL -o migrate.tar.gz \
+            "https://github.com/golang-migrate/migrate/releases/download/$MIGRATE_VERSION/migrate.linux-amd64.tar.gz"
+          echo "$MIGRATE_SHA256  migrate.tar.gz" | sha256sum -c -
+          tar -xzf migrate.tar.gz migrate
+          sudo install migrate /usr/local/bin/migrate
+          curl -sSfL -o session-manager-plugin.deb \
+            "https://s3.amazonaws.com/session-manager-downloads/plugin/$SESSION_MANAGER_PLUGIN_VERSION/ubuntu_64bit/session-manager-plugin.deb"
+          sudo dpkg -i session-manager-plugin.deb
+          sudo apt-get install -y --no-install-recommends postgresql-client
+          migrate -version
+          session-manager-plugin --version
+          pg_isready --version
+
+      - name: Check required repository variables
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+        run: test -n "$AWS_ROLE_ARN"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Apply migrations
+        run: infra/aws/dev/scripts/rds_migrate.sh up | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check app role privileges
+        run: |
+          missing="$(infra/aws/dev/scripts/rds_migrate.sh missing-grants)"
+          if [ -n "$missing" ]; then
+            {
+              echo "### judge_api has no privileges on:"
+              printf -- '- %s\n' $missing
+              echo
+              echo "Add a guarded GRANT migration (see CLAUDE.md)."
+            } >>"$GITHUB_STEP_SUMMARY"
+            echo "::warning title=Missing grants::judge_api has no privileges on: $(echo $missing)"
+          fi
