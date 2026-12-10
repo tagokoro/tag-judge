@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -291,7 +293,7 @@ func (h *OAuthHandler) renderPage(w http.ResponseWriter, status int, page *templ
 	// The consent page must not be framed, or another site could trick a
 	// user into clicking approve.
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src "+consentScriptHash+"; frame-ancestors 'none'")
 	w.WriteHeader(status)
 	_ = page.Execute(w, data)
 }
@@ -331,6 +333,17 @@ small{color:#666}
 @media (prefers-color-scheme:dark){body{background:#151514;color:#eee}main{background:#1f1f1d;border-color:#333}button{background:#1f1f1d;color:#eee;border-color:#eee}button[value=approve]{background:#eee;color:#151514}small{color:#aaa}}
 </style>`
 
+// consentScript disables the buttons once the form is sent. The first submit
+// spends the CSRF cookie, so a second click would land on the error page even
+// though the connection went through. Disabling waits a tick, because a
+// disabled button is left out of the form data.
+const consentScript = `document.querySelector("form").addEventListener("submit",function(){setTimeout(function(){document.querySelectorAll("button").forEach(function(b){b.disabled=true})})})`
+
+var consentScriptHash = func() string {
+	sum := sha256.Sum256([]byte(consentScript))
+	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}()
+
 var consentTemplate = template.Must(template.New("consent").Parse(`<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>アクセスの許可 - Tag Judge</title>` + pageStyle + `</head>
@@ -350,6 +363,7 @@ var consentTemplate = template.Must(template.New("consent").Parse(`<!doctype htm
 <input type="hidden" name="resource" value="{{.Request.Resource}}">
 <div class="row"><button type="submit" name="decision" value="deny">拒否</button><button type="submit" name="decision" value="approve">許可</button></div>
 </form>
+<script>` + consentScript + `</script>
 </main></body></html>`))
 
 var errorTemplate = template.Must(template.New("error").Parse(`<!doctype html>

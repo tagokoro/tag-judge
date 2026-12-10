@@ -342,7 +342,10 @@ func authorizeQuery(clientID string) url.Values {
 	}
 }
 
-var csrfInput = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+var (
+	csrfInput    = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+	inlineScript = regexp.MustCompile(`<script>([^<]*)</script>`)
+)
 
 // consentPage opens the consent page as a signed-in user and returns its CSRF
 // token and the cookies to post it with.
@@ -357,6 +360,16 @@ func consentPage(t *testing.T, router http.Handler, query url.Values) (string, [
 	}
 	if res.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatal("consent page may be framed")
+	}
+	// The script that stops a second submit must be allowed by the CSP, or the
+	// browser silently skips it.
+	script := inlineScript.FindStringSubmatch(res.Body.String())
+	if script == nil {
+		t.Fatal("consent page has no single-submit script")
+	}
+	sum := sha256.Sum256([]byte(script[1]))
+	if csp := res.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") {
+		t.Fatalf("Content-Security-Policy = %q does not allow the consent script", csp)
 	}
 	match := csrfInput.FindStringSubmatch(res.Body.String())
 	if match == nil {
