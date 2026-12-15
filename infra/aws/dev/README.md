@@ -1,50 +1,31 @@
-# AWS dev API and judge worker
+# AWS dev 環境（API・judge worker）
 
-The API runs on a separate EC2 instance with its own IAM role and an inbound-closed
-security group. Access HTTP through SSM port forwarding by default. It shares the
-existing RDS, S3 bucket and SQS queue with the worker. An optional public HTTPS
-endpoint uses a Cloudflare Tunnel that the instance dials out to; the instance
-itself is never opened to the internet. The Next.js frontend can run on the same
-instance behind the same tunnel under its own domain.
+API は、Worker とは別の EC2 インスタンスで、専用の IAM role と inbound を閉じた security group で動きます。HTTP には、既定では SSM のポートフォワーディングで接続します。RDS・S3 bucket・SQS queue は Worker と共有します。オプションの公開 HTTPS エンドポイントは、インスタンスから外向きに接続する Cloudflare Tunnel を使い、インスタンス自体はインターネットに開きません。Next.js のフロントエンドも、同じインスタンスで同じ tunnel の後ろに、別のドメインで動かせます。
 
-## API deployment prerequisites
+## リソース
 
-Before planning, create a Secrets Manager secret named `tag-judge/dev/api`
-(or `<project_name>/<environment>/api`) in the deployment region:
+- 提出コードとテストケースの artifact を置く S3 bucket
+- SQS queue と dead-letter queue
+- API の EC2 インスタンス（`judge-api`、フロントを公開するときは `judge-web` も）と IAM role
+- Worker の EC2 インスタンス（`judge-worker`）と IAM role・instance profile
+- inbound のルールを持たない security group
+- CloudWatch のロググループとアラーム
+
+EC2 には SSH ではなく AWS Systems Manager の Session Manager で入ります。
+
+## API のデプロイの前提
+
+plan の前に、デプロイ先のリージョンに Secrets Manager の secret `tag-judge/dev/api`（または `<project_name>/<environment>/api`）を作ります。
 
 ```json
 {"DATABASE_URL": "postgresql://judge_api:<URL-encoded-password>@<RDS-host>:5432/judge?sslmode=verify-full&sslrootcert=/opt/tag-judge-api/rds-bundle.pem"}
 ```
 
-The existing `judge` database must have all application migrations and a dedicated
-`judge_api` login with application table/sequence privileges, including sessions,
-code runs, submission snapshots and the submission job outbox. This stack does not
-create DB users, grant privileges, run migrations, or change passwords. Do not use
-the administrator or worker credentials. Use the default Secrets Manager encryption
-key; a customer-managed key needs a separate scoped `kms:Decrypt` grant.
+既存の `judge` データベースには、アプリケーションのすべての migration と、専用のログイン `judge_api`（sessions、code runs、提出の snapshot、submission job outbox を含むアプリケーションのテーブル・シーケンスの権限）が必要です。この stack は DB のユーザー作成、権限の付与、migration、パスワードの変更を行いません。管理者や Worker の認証情報は使わないでください。Secrets Manager の暗号鍵は既定のものを使います。カスタマー管理の鍵を使うなら、範囲を絞った `kms:Decrypt` の付与が別に必要です。
 
-The shared `scripts/configure_service_env.py` copies the complete URL unchanged;
-it does not build URLs, encode passwords, choose a DB login, or add TLS options.
-Percent-encode reserved characters in usernames/passwords before saving the URL.
-Use the actual RDS endpoint and keep the TLS parameters shown in the examples.
-The API CA bundle is installed at `/opt/tag-judge-api/rds-bundle.pem`; the worker
-uses the system trust store configured during setup.
+共有の `scripts/configure_service_env.py` は URL をそのままコピーします。URL を組み立てたり、パスワードをエンコードしたり、DB のログインを選んだり、TLS のオプションを足したりはしません。ユーザー名・パスワードの予約文字はパーセントエンコードしてから保存し、実際の RDS endpoint と例にある TLS のパラメータを使ってください。API の CA bundle は `/opt/tag-judge-api/rds-bundle.pem` に入り、Worker はセットアップで設定したシステムの trust store を使います。DB の endpoint・ポート・データベース・パスワードを変えたときは、関係する secret の URL を更新します。
 
-When migrating from the previous `{username, password}` format, update both
-Secrets **before applying** this change. Old-format secrets are rejected. The
-user-data changes can replace both EC2 instances; inspect the plan first. Existing
-instances keep their old configuration until explicitly reconfigured or replaced.
-Changing the DB endpoint, port, database, or password requires updating the URLs
-in the affected Secrets.
-
-The secret may also include `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`,
-`GOOGLE_OAUTH_REDIRECT_URL` (supply all three together), and
-`AUTH_SUCCESS_REDIRECT_URL`. Without these, Google login is not configured.
-For browser login through the tunnel, use the localhost callback URL and register
-the same URL with Google. When `api_domain_name` is configured, cookies are marked
-Secure. Browsers reach the API only through the frontend's `/api/*` rewrite, so the
-session cookie must be set on the frontend domain: with the public frontend, use the
-frontend domain, not the API domain, for both URLs:
+secret には `GOOGLE_OAUTH_CLIENT_ID`・`GOOGLE_OAUTH_CLIENT_SECRET`・`GOOGLE_OAUTH_REDIRECT_URL`（3 つまとめて設定する）と `AUTH_SUCCESS_REDIRECT_URL` も入れられます。入れなければ Google ログインは設定されません。SSM の tunnel 経由でブラウザからログインするなら、localhost の callback URL を使い、同じ URL を Google に登録します。`api_domain_name` を設定すると cookie に Secure が付きます。ブラウザはフロントの `/api/*` rewrite を通してしか API に届かないので、セッション cookie はフロントのドメインに付ける必要があります。公開フロントを使うときは、どちらの URL にも API ではなくフロントのドメインを使います。
 
 ```json
 {
@@ -53,68 +34,43 @@ frontend domain, not the API domain, for both URLs:
 }
 ```
 
-Register that exact callback in Google Cloud. With the MCP server, its OAuth issuer
-(`PUBLIC_BASE_URL`) defaults to the origin of `AUTH_SUCCESS_REDIRECT_URL`
-(`https://judge.tagokoro.dev`). OAuth settings are
-read at instance provisioning time; rotate the secret and rerun the configuration
-helper plus `systemctl restart judge-api`, or replace the instance.
+その callback を Google Cloud にそのまま登録します。MCP サーバーの OAuth issuer（`PUBLIC_BASE_URL`）は、既定で `AUTH_SUCCESS_REDIRECT_URL` のオリジン（`https://judge.tagokoro.dev`）になります。OAuth の設定はインスタンスのプロビジョニング時に読みます。変えるときは secret を更新して設定のヘルパーを再実行し `systemctl restart judge-api` するか、インスタンスを作り直します。
 
-For development header authentication, explicitly set `api_dev_header_auth = true`
-in a local, uncommitted tfvars file. It defaults to false. Use an existing database
-user ID when testing authenticated endpoints. Never enable header authentication
-when exposing the API publicly.
+開発用のヘッダー認証を使うときは、commit しないローカルの tfvars で `api_dev_header_auth = true` を明示します（既定は false）。認証が必要なエンドポイントを試すときは、DB にあるユーザーの ID を使います。API を公開するときは、ヘッダー認証を有効にしないでください。
 
-Cloud-init downloads a pinned, checksum-verified Go release and builds
-`backend/cmd/api` at `repository_ref`. The ref must be available in the remote
-repository. The service runs as `judge-api`. Its root-owned environment file is
-generated from Secrets Manager with mode `0600`; DB TLS verifies the RDS hostname
-and CA bundle when the URL above is used. Secrets are not interpolated into Terraform state or user data.
-Secret updates require rerunning configuration and restarting the service, or
-recreating the API instance. Configuration helpers remain in `/opt/tag-judge-setup`.
+cloud-init は、バージョンを固定してチェックサムを確かめた Go をダウンロードし、`repository_ref` の `backend/cmd/api` をビルドします。その ref はリモートの repository にある必要があります。サービスは `judge-api` ユーザーで動きます。root が所有する環境変数ファイルは Secrets Manager から mode `0600` で作られ、上の URL を使えば DB の TLS は RDS のホスト名と CA bundle を確かめます。secret は Terraform の state にも user data にも入りません。secret を変えたら、設定を再実行してサービスを再起動するか、API のインスタンスを作り直します。設定のヘルパーは `/opt/tag-judge-setup` に残ります。
 
-## Optional public HTTPS endpoint
+## 公開 HTTPS エンドポイント（オプション）
 
-The default remains SSM-only. Public traffic goes through a remotely managed
-Cloudflare Tunnel: `cloudflared` on the API instance dials out to Cloudflare, which
-terminates TLS for the domain, so there is no load balancer, ACM certificate, or
-inbound port. Terraform does not manage Cloudflare.
+既定は SSM だけです。公開のトラフィックは、リモート管理の Cloudflare Tunnel を通ります。API インスタンスの `cloudflared` が Cloudflare に外向きに接続し、Cloudflare がドメインの TLS を終端するので、ロードバランサーも ACM 証明書も inbound のポートもありません。Cloudflare は Terraform では管理しません。
 
-1. In the Cloudflare dashboard (Zero Trust → Networks → Tunnels), create a
-   `cloudflared` tunnel and copy its token. Do not add public hostnames yet.
-2. Add the token to the API secret `tag-judge/dev/api` as
-   `CLOUDFLARE_TUNNEL_TOKEN`. Cloud-init writes it to
-   `/etc/tag-judge/cloudflared.env` (mode `0600`) for the `cloudflared-tunnel`
-   service; it is not printed or embedded in user data.
-3. Set the domain in an uncommitted tfvars file:
+1. Cloudflare のダッシュボード（Zero Trust → Networks → Tunnels）で `cloudflared` の tunnel を作り、token をコピーします。public hostname はまだ足しません。
+2. token を API の secret `tag-judge/dev/api` に `CLOUDFLARE_TUNNEL_TOKEN` として入れます。cloud-init が `cloudflared-tunnel` サービス用に `/etc/tag-judge/cloudflared.env`（mode `0600`）に書き出します。token はログにも user data にも出ません。
+3. commit しない tfvars でドメインを設定します。
 
    ```hcl
    api_domain_name = "judge-api.tagokoro.dev"
    ```
 
-   For the automatic `main` deployment, configure the equivalent optional GitHub
-   Actions repository variables:
+   `main` からの自動デプロイには、同じ値を GitHub Actions の repository variables に設定します。
 
    ```sh
    gh variable set API_DOMAIN_NAME --body "judge-api.tagokoro.dev"
-   # Optional alarm notifications:
+   # アラームを通知するとき:
    gh variable set ALARM_SNS_TOPIC_ARN --body "arn:aws:sns:ap-northeast-1:123456789012:tag-judge-alerts"
    ```
 
-4. After apply, once the tunnel shows as healthy, add a public hostname to it:
-   `judge-api.tagokoro.dev` → `http://localhost:8080`. Cloudflare creates the
-   proxied DNS record; delete any older CNAME for the same name first.
+4. apply の後、tunnel が healthy になったら public hostname を足します：`judge-api.tagokoro.dev` → `http://localhost:8080`。Cloudflare が proxy された DNS レコードを作ります。同じ名前の古い CNAME があれば先に消します。
 
-Cloudflare redirects HTTP to HTTPS when "Always Use HTTPS" is on; keep it on. Do
-not enable `api_dev_header_auth` on a public endpoint. The final URL is available
-as `terraform output -raw api_public_url`.
+「Always Use HTTPS」を有効にしておくと、Cloudflare が HTTP を HTTPS にリダイレクトします。有効のままにしてください。公開エンドポイントでは `api_dev_header_auth` を有効にしないでください。URL は `terraform output -raw api_public_url` で分かります。
 
-After a separately authorized apply, inspect the API through Session Manager:
+apply の後、Session Manager で API を確かめます。
 
 ```sh
 aws ssm start-session --target "$(terraform output -raw api_instance_id)"
 ```
 
-On the API EC2 instance:
+API の EC2 で:
 
 ```sh
 sudo cloud-init status --wait
@@ -125,9 +81,7 @@ curl -i http://localhost:8080/healthz
 curl -i http://localhost:8080/api/v1/problems
 ```
 
-`/healthz` returns 204 but does not check the DB. The problems endpoint additionally
-exercises database access. For local access, run this on your computer (requires
-the AWS CLI Session Manager plugin and permission to start port forwarding):
+`/healthz` は 204 を返しますが、DB は確かめません。問題の一覧は DB へのアクセスも確かめます。手元のマシンから使うときは、次を実行します（AWS CLI の Session Manager plugin と、ポートフォワーディングを始める権限が必要です）。
 
 ```sh
 aws ssm start-session \
@@ -136,14 +90,11 @@ aws ssm start-session \
   --parameters '{"portNumber":["8080"],"localPortNumber":["8080"]}'
 ```
 
-Then use `http://localhost:8080`. The instance uses a public IP for
-outbound package downloads, AWS API access, and the tunnel; its security group has
-no inbound rules.
+その後は `http://localhost:8080` を使います。インスタンスはパッケージのダウンロード、AWS API へのアクセス、tunnel のために public IP を使いますが、security group に inbound のルールはありません。
 
-## Optional public frontend
+## 公開フロントエンド（オプション）
 
-The Next.js frontend runs on the API instance and shares its tunnel, so it needs
-the public API endpoint above. Set the domain next to the API one:
+Next.js のフロントは API インスタンスで動き、その tunnel を共有するので、上の公開 API エンドポイントが必要です。API のドメインと並べて設定します。
 
 ```hcl
 api_domain_name      = "judge-api.tagokoro.dev"
@@ -154,38 +105,19 @@ frontend_domain_name = "judge.tagokoro.dev"
 gh variable set FRONTEND_DOMAIN_NAME --body "judge.tagokoro.dev"
 ```
 
-Add a second public hostname to the tunnel: `judge.tagokoro.dev` →
-`http://localhost:3000`. The URL is `terraform output -raw frontend_public_url`. Update the API secret's Google OAuth
-URLs to the frontend domain as described above.
-The API also gets `PUBLIC_BASE_URL` set to the frontend URL, so the MCP server's
-OAuth metadata names the domain MCP clients connect to.
+tunnel に 2 つ目の public hostname を足します：`judge.tagokoro.dev` → `http://localhost:3000`。URL は `terraform output -raw frontend_public_url` で分かります。API の secret の Google OAuth の URL を、上で説明したとおりフロントのドメインに変えます。API には `PUBLIC_BASE_URL` としてフロントの URL も渡るので、MCP サーバーの OAuth メタデータは MCP クライアントが接続するドメインを示します。
 
-Cloud-init downloads a pinned, checksum-verified Node.js (`frontend_node_version`),
-builds `frontend/` at `repository_ref` with `API_SERVER_ORIGIN=http://127.0.0.1:8080`
-(the rewrites to the API are fixed at build time), and runs `.next/standalone` as the
-`judge-web` service on port 3000. Its log goes to the API log group under the
-`<instance-id>-web` stream. `next build` runs beside the API on a t3.small, so
-cloud-init adds a 2 GB swap file first; use a larger `api_instance_type` if builds
-are slow or fail. Setting the domain changes the API user data and replaces the API
-instance, as does any later change to it; without the domain, nothing changes.
+cloud-init は、バージョンを固定してチェックサムを確かめた Node.js（`frontend_node_version`）をダウンロードし、`repository_ref` の `frontend/` を `API_SERVER_ORIGIN=http://127.0.0.1:8080` でビルドして（API への rewrite はビルド時に決まります）、`.next/standalone` を `judge-web` サービスとしてポート 3000 で動かします。ログは API のロググループの `<instance-id>-web` ストリームに入ります。`next build` は t3.small で API の横で動くので、cloud-init は先に 2 GB の swap ファイルを足します。ビルドが遅いか失敗するときは、大きな `api_instance_type` を使ってください。ドメインを設定すると API の user data が変わり、API インスタンスが作り直されます。その後に変えたときも同じです。ドメインを設定しなければ何も変わりません。
 
-The build runs third-party npm code, so it runs as a separate `judge-build` user on
-a copy of `frontend/`, with `npm ci --ignore-scripts`, and with the instance
-metadata service blocked (`IPAddressDeny=169.254.169.254`); `judge-web` is blocked
-from it too. Neither can read the role's credentials or touch the API binary. The
-CloudWatch agent starts before the build, so a failed build still ships the API log;
-check `/var/log/cloud-init-output.log` if the frontend does not respond.
+ビルドはサードパーティの npm のコードを実行するので、別の `judge-build` ユーザーで `frontend/` のコピーに対して、`npm ci --ignore-scripts` で、インスタンスメタデータサービスを遮断して（`IPAddressDeny=169.254.169.254`）実行します。`judge-web` も遮断されます。どちらも role の認証情報を読めず、API のバイナリにも触れません。CloudWatch agent はビルドの前に起動するので、ビルドが失敗しても API のログは送られます。フロントが応答しないときは `/var/log/cloud-init-output.log` を確かめてください。
 
-Merging frontend changes to `main` does not redeploy them. The frontend, like the
-API, is built only when the instance is created, and the deploy workflow runs only
-for `infra/aws/dev/**` changes. To ship new `main`, replace the API instance in a
-quiet window (the site is down until the new instance's tunnel connects):
+フロントの変更を `main` に merge しても再デプロイされません。フロントは API と同じくインスタンスを作るときにだけビルドされ、デプロイの workflow は `infra/aws/dev/**` が変わったときだけ動きます。新しい `main` を出すには、利用の少ない時間に API インスタンスを作り直します（新しいインスタンスの tunnel がつながるまでサイトは止まります）。
 
 ```sh
 terraform apply -replace=aws_instance.api
 ```
 
-On the API EC2 instance:
+API の EC2 で:
 
 ```sh
 sudo systemctl is-active judge-web
@@ -194,121 +126,35 @@ curl -i http://localhost:3000/healthz
 curl -i http://localhost:3000/
 ```
 
-`/healthz` returns 204 without calling the API. Check the tunnel with
-`sudo systemctl is-active cloudflared-tunnel` and
-`sudo journalctl -u cloudflared-tunnel -n 50 --no-pager`.
+`/healthz` は API を呼ばずに 204 を返します。tunnel は `sudo systemctl is-active cloudflared-tunnel` と `sudo journalctl -u cloudflared-tunnel -n 50 --no-pager` で確かめます。
 
-## AWS submission smoke test
+## Worker
 
-The smoke test exercises API -> RDS/S3/SQS -> Worker -> RDS -> API with a real
-Python submission. It creates a problem and test case, waits for AC, and returns
-the problem to private visibility. The problem, submission, and artifacts remain as
-test evidence because submissions prevent problem deletion. Run it only through the
-SSM tunnel with
-`api_dev_header_auth = true`; the UUID must identify an existing database user.
+Worker のインスタンスは、apt からビルドの依存を入れ、Terraform の変数 `isolate_git_ref` で固定した `ioi/isolate` をビルドします。Ubuntu の既定の apt リポジトリには、`judge-core` が使う `isolate` のパッケージがないためです。C++ の提出のために、変数 `ac_library_git_ref` で固定した AtCoder Library のヘッダーを `/usr/local/include/atcoder` に入れます。`g++` は `build-essential` に入っています。
 
-```sh
-infra/aws/dev/scripts/aws_submission_smoke_test.sh \
-  http://localhost:8080 <existing-user-uuid>
-```
+### 必要なときだけ起動する
 
-Keep header authentication disabled for the public endpoint. For public-path verification,
-log in through Google OAuth and use the session cookie instead. The smoke script is
-intentionally not run by CI because it mutates the deployed database and requires a
-live worker.
+判定するものがない間、Worker のインスタンスは止まっています。Worker はジョブがないまま `worker_idle_shutdown_seconds`（既定 600）たつと終了し、systemd がインスタンスの電源を切って停止させます。API は、ジョブをキューに入れた直後と、キューにジョブが残っている間は 15 秒ごとに、インスタンスを起動します（Worker が終了する途中にキューに入ったジョブを拾うため）。停止中のインスタンスは EBS ボリュームの分だけ課金されます。
 
-## Logs, alarms, and DLQ recovery
+停止から起動して判定が始まるまで、30〜60 秒ほどかかります。セットアップは最初の起動でだけ行うので、2 回目以降の起動では何もビルドし直しません。API は `Name` タグ（`tag-judge-dev-worker`）で Worker を探し、そのタグのインスタンスだけを起動できます。Session Manager でのデバッグ中など、Worker を動かし続けたいときは `sudo systemctl stop judge-worker` を実行するか（手で止めた場合は電源を切りません）、`aws ec2 start-instances` で起動します。
 
-API and worker stdout/stderr are sent to `/tag-judge/dev/api` and
-`/tag-judge/dev/worker` with 14-day retention by default. Terraform creates alarms
-for EC2 status checks, submission queue age, and a non-empty DLQ. Set `alarm_sns_topic_arn` to an existing SNS topic to
-receive alarm and recovery notifications; without it the alarms remain visible in
-CloudWatch but do not notify.
+### Worker を作り直すときの前提
 
-Inspect the DLQ before replaying it. After fixing the cause, move available messages
-back to the source queue with the generated command:
+既存の RDS の `judge` データベースには、アプリケーションの migration と、専用のログイン `judge_worker` とその権限が必要です。EC2 を作り直しても、新しいデータベースの初期化や DB のパスワードのリセットは行いません。
 
-```sh
-terraform output -raw dlq_redrive_command
-# Review the command and then execute it.
-```
-
-The SQS redrive allow policy restricts replay to the submissions source queue. Watch
-the worker log group and queue/DLQ metrics while replay is active.
-
-Review the plan for unrelated replacements: the existing worker uses a
-`most_recent` AMI. Merging changes under `infra/aws/dev` into `main` triggers
-the repository's automatic Terraform apply workflow.
-
-Local checks for the API environment helper:
-
-```sh
-python3 -B -m unittest discover -s infra/aws/dev/scripts -p 'test_*.py'
-```
-
-## Existing worker setup
-
-This Terraform stack creates the smallest AWS environment needed to verify that the Rust judge worker can consume a job from SQS, read artifacts from S3, and run `judge-core` on EC2.
-
-## Resources
-
-- S3 bucket for source code and test case artifacts
-- SQS queue and dead-letter queue
-- IAM role and instance profile for the worker EC2 instance
-- EC2 instance running `judge-worker` as a systemd service
-- Security group with no inbound rules
-
-The worker instance installs build dependencies from apt and builds `ioi/isolate` from the pinned `isolate_git_ref` Terraform variable. Ubuntu's default apt repositories do not provide the `isolate` package used by `judge-core`. For C++ submissions it installs the AtCoder Library headers from the pinned `ac_library_git_ref` variable into `/usr/local/include/atcoder`; `g++` comes from `build-essential`.
-
-The EC2 instance is intended to be accessed through AWS Systems Manager Session Manager, not SSH.
-
-### On-demand worker
-
-The worker instance is stopped while there is nothing to judge. The worker
-exits after `worker_idle_shutdown_seconds` (default 600) without a job, and
-systemd then powers the instance off, which stops it. The API starts it again:
-right after it queues a job, and every 15 seconds while the queue still holds
-jobs (this catches a job queued while the worker was shutting down). A stopped
-instance pays only for its EBS volume.
-
-A start from stopped takes about 30-60 seconds before judging begins; setup
-runs only on the first boot, so later starts do not rebuild anything. The API
-finds the worker by its `Name` tag (`tag-judge-dev-worker`) and may start only
-an instance with that tag. To keep the worker running, for example while
-debugging over Session Manager, run `sudo systemctl stop judge-worker` (a
-manual stop does not power off) or start it with `aws ec2 start-instances`.
-
-## Deploy
-
-### Worker recreation prerequisites
-
-The existing RDS `judge` database must already have the application migrations
-and the dedicated `judge_worker` login and grants. Recreating EC2 does not
-initialize a new database or reset DB passwords.
-
-Before planning, create a Secrets Manager secret named
-`tag-judge/dev/worker-db` (or `<project_name>/<environment>/worker-db`) in the
-deployment region. Its JSON value must contain the complete worker connection URL:
+plan の前に、デプロイ先のリージョンに Secrets Manager の secret `tag-judge/dev/worker-db`（または `<project_name>/<environment>/worker-db`）を作ります。値の JSON には Worker の接続 URL をまるごと入れます。
 
 ```json
 {"JUDGE_DATABASE_URL": "postgresql://judge_worker:<URL-encoded-password>@<RDS-host>:5432/judge?sslmode=require"}
 ```
 
-Use the worker password, not the RDS administrator or API password. Do not commit
-the secret value or pass it through Terraform variables. Terraform reads only
-the secret metadata and grants the EC2 role access to this specific secret.
+RDS の管理者や API のパスワードではなく、Worker のパスワードを使います。secret の値を commit したり、Terraform の変数で渡したりしないでください。Terraform は secret のメタデータだけを読み、EC2 の role にこの secret へのアクセスを許可します。
 
-During EC2 setup, cloud-init installs OpenSSL build dependencies and RDS root
-certificates, fetches the secret using the instance role, then atomically creates
-`/etc/tag-judge/worker.env` with mode `0600` inside a root-only directory. Only
-after successful setup does it start the worker service. The secret value is not
-printed to cloud-init logs or embedded in EC2 user data.
+EC2 のセットアップでは、cloud-init が OpenSSL のビルドの依存と RDS のルート証明書を入れ、インスタンスの role で secret を取得し、root だけが入れるディレクトリに `/etc/tag-judge/worker.env` を mode `0600` でアトミックに作ります。セットアップが成功してから Worker のサービスを起動します。secret の値は cloud-init のログにも EC2 の user data にも出ません。
 
-Secret changes are not fetched on every service restart. After changing the
-worker DB password, update its secret and regenerate the environment file or
-recreate EC2. RDS administrator password rotation is independent of this login.
+サービスを再起動するたびに secret を読み直すわけではありません。Worker の DB のパスワードを変えたら、secret を更新して環境変数ファイルを作り直すか、EC2 を作り直します。RDS の管理者のパスワードのローテーションは、このログインとは関係ありません。
 
-### Plan and apply
+## デプロイ
 
 ```sh
 cd infra/aws/dev
@@ -317,17 +163,23 @@ terraform plan
 terraform apply
 ```
 
-## Verify
+plan に関係のない置き換えがないか確かめてください。Worker は `most_recent` の AMI を使っています。`infra/aws/dev` 以下の変更を `main` に merge すると、Terraform の自動 apply の workflow が動きます（[Terraform CI/CD](../../../docs/development/terraform-cicd.md)）。
 
-After `terraform apply`, open a Session Manager shell. If the worker has already
-stopped itself, start it first with
-`aws ec2 start-instances --instance-ids "$(terraform output -raw judge_worker_instance_id)"`.
+API の環境変数ヘルパーは、ローカルで次のように確かめます。
+
+```sh
+python3 -B -m unittest discover -s infra/aws/dev/scripts -p 'test_*.py'
+```
+
+## 確認
+
+`terraform apply` の後、Session Manager のシェルを開きます。Worker がすでに自分で停止していたら、先に `aws ec2 start-instances --instance-ids "$(terraform output -raw judge_worker_instance_id)"` で起動します。
 
 ```sh
 aws ssm start-session --target "$(terraform output -raw judge_worker_instance_id)"
 ```
 
-On EC2, check setup completion and service health:
+EC2 で、セットアップの完了とサービスの状態を確かめます。
 
 ```sh
 sudo cloud-init status --wait
@@ -336,11 +188,30 @@ sudo stat -c '%a %U' /etc/tag-judge/worker.env
 sudo journalctl -u judge-worker -n 50 --no-pager
 ```
 
-The service should be active and the environment file should be owned by root
-with mode `600`. Inspect file metadata rather than printing its credentials.
+サービスが active で、環境変数ファイルの所有者が root、mode が `600` なら正常です。認証情報を表示せず、ファイルのメタデータだけを確かめてください。
 
-For end-to-end verification, create submissions through the API as described in
-the [project README](../../../README.md). The API records the submission and
-immutable test-case snapshot before dispatching a job. Verify an AC submission
-and a WA submission using the submission-detail API, including case results and
-scores. This verifies result persistence as well as code execution.
+端から端までの確認は、[README](../../../README.md#提出して確認する) のとおり API から提出して行います。API は提出と不変なテストケースの snapshot を記録してからジョブを送ります。AC と WA の提出を提出詳細 API で確かめ、ケース別の結果と得点も見ます。これでコードの実行に加えて、結果の保存も確かめられます。
+
+### スモークテスト
+
+スモークテストは、実際の Python の提出で API → RDS/S3/SQS → Worker → RDS → API を通します。問題とテストケースを作り、AC を待って、問題を private に戻します。提出があると問題は削除できないので、問題・提出・artifact はテストの記録として残ります。SSM の tunnel 経由で、`api_dev_header_auth = true` のときだけ実行してください。UUID は DB にあるユーザーのものを使います。
+
+```sh
+infra/aws/dev/scripts/aws_submission_smoke_test.sh \
+  http://localhost:8080 <existing-user-uuid>
+```
+
+公開エンドポイントではヘッダー認証を無効のままにします。公開の経路を確かめるときは、Google OAuth でログインしてセッション cookie を使います。スモークテストはデプロイ済みの DB を書き換え、動いている Worker が必要なので、意図して CI では実行しません。
+
+## ログ・アラーム・DLQ からの復旧
+
+API と Worker の stdout / stderr は `/tag-judge/dev/api` と `/tag-judge/dev/worker` に送られ、既定で 14 日間残ります。Terraform は、EC2 のステータスチェック、提出キューのメッセージの滞留時間、DLQ が空でないことのアラームを作ります。`alarm_sns_topic_arn` に既存の SNS topic を設定すると、アラームと復旧の通知を受け取れます。設定しなければ、アラームは CloudWatch で見られますが通知はされません。
+
+DLQ のメッセージは、再投入する前に中身を確かめます。原因を直したら、生成されるコマンドで、受け取れるメッセージを元のキューに戻します。
+
+```sh
+terraform output -raw dlq_redrive_command
+# コマンドを確かめてから実行する
+```
+
+SQS の redrive allow policy により、再投入先は提出のキューに限られます。再投入の間は、Worker のロググループとキュー・DLQ のメトリクスを見てください。

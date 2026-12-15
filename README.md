@@ -6,14 +6,17 @@ Python・Rust・C++の提出コードを複数のテストケースで判定す�
 
 ## 現在の機能
 
-- 公開問題の一覧・詳細取得、問題とテストケースの作成・更新・削除
-- Python・Rust・C++の提出受付、提出一覧・詳細・ケース別結果の取得（コンパイルエラーは`ce`とコンパイラ出力で返す）
+- 問題の一覧・詳細取得、問題とテストケースの作成・更新・削除。private（下書き）の問題は作成者だけが閲覧・提出できる。詳細は[問題提出フロー](docs/specs/problem-submission.md)
+- Python・Rust・C++の提出受付、提出一覧・詳細・ケース別結果の取得（コンパイルエラーは`ce`とコンパイラ出力で返す）。public な問題への提出はソースコードも含めてだれでも閲覧できる
+- 提出とCodeRunの作成に共通の受付制御（レート制限・実行中件数の上限・`Idempotency-Key`）。詳細は[受付制御と冪等キー](docs/design/admission-control.md)
 - Google OAuthとセッションCookieによる認証、ユーザーの役割に基づく認可
+- ハンドル・外部リンク・プロフィール画像・活動のヒートマップを持つユーザープロフィール。詳細は[ユーザープロフィール](docs/specs/user-profile.md)
+- 競技プログラミング用ライブラリをカテゴリに分けて公開するライブラリ共有。詳細は[ライブラリ共有](docs/specs/library-sharing.md)
 - グループの作成・取得・メンバー追加
 - 任意の標準入力で実行するCodeRun APIの受付・取得
-- Claudeなどから使えるMCPエンドポイント（`/mcp`）と、その接続を許可するOAuth 2.1の認可サーバー。詳細は[docs/mcp-server-design.md](docs/mcp-server-design.md)
+- Claudeなどから使えるMCPエンドポイント（`/mcp`）と、その接続を許可するOAuth 2.1の認可サーバー。詳細は[MCPサーバー](docs/design/mcp-server.md)
 
-Submissionの判定経路はWorkerまで実装されています。CodeRunはAPIから実行ジョブを送信できますが、現在のRust WorkerはSubmission用のproblem実行に対応しており、CodeRunの実行・結果保存は未対応です。フロントエンドは `frontend/` の Next.js（App Router + TypeScript）プロジェクトとして追加済みで、Go API とは別プロセス（`localhost:3000`）で起動します。この段階の画面はプレースホルダーのみで、ライブラリ共有の UI は未実装です。
+Submissionの判定経路はWorkerまで実装されています。CodeRunはAPIから実行ジョブを送信できますが、現在のRust WorkerはSubmission用のproblem実行に対応しており、CodeRunの実行・結果保存は未対応です。画面は `frontend/` の Next.js（App Router + TypeScript）で、Go API とは別プロセス（`localhost:3000`）で起動します。問題・提出・ライブラリ・プロフィールの画面があり、コード実行の画面は未実装です。
 
 ## 全体構成
 
@@ -38,7 +41,7 @@ flowchart TD
 | コンポーネント | 役割 |
 | --- | --- |
 | `backend/` | HTTP API、認証・認可、問題管理、提出保存、Outboxの発行 |
-| `frontend/` | Next.js（App Router + TypeScript）。`/api/:path*` を Go API へ rewrite する別プロセス（`localhost:3000`）。画面はプレースホルダー |
+| `frontend/` | Next.js（App Router + TypeScript）の画面。`/api/:path*` を Go API へ rewrite する別プロセス（`localhost:3000`）。詳細は[frontend/README.md](frontend/README.md) |
 | `judge/worker/` | SQS受信、S3取得、core呼び出し、得点計算、DBへの結果保存 |
 | `judge/core/` | ケースの実行、時間制限の判定、出力比較、verdict生成 |
 | PostgreSQL | ユーザー・問題・テストケース・提出・Outbox・判定結果の永続化 |
@@ -92,7 +95,7 @@ DB保存とSQS送信は別のサービスへの操作なので、単純に順番
 
 現在はSubmissionとOutboxを同時にコミットし、Publisherが未送信ジョブを継続して発行します。送信失敗時は`attempts`、`last_error`、`available_at`を更新し、1秒から最大64秒の指数バックオフで再試行します。Publisherは1秒ごとに動き、1回あたり最大16件を処理します。取得には`FOR UPDATE SKIP LOCKED`を使います。
 
-送信成功直後、`dispatched_at`を保存する前に停止すると、同じジョブが再送されます。そのため、配送を一度きりにする保証には頼らず、結果保存側を冪等にしています。HTTPの提出作成API自体には冪等キーがないため、POSTの再試行は別のSubmissionを作る可能性があります。
+送信成功直後、`dispatched_at`を保存する前に停止すると、同じジョブが再送されます。そのため、配送を一度きりにする保証には頼らず、結果保存側を冪等にしています。HTTPの提出作成APIは任意の`Idempotency-Key`を受け付け、同じキーでの再試行には作成済みのSubmissionを返します。キーを付けないPOSTの再試行は、別のSubmissionを作る可能性があります（[受付制御と冪等キー](docs/design/admission-control.md)）。
 
 ### テストケースをsnapshotとして固定する
 
@@ -181,13 +184,13 @@ DirectRunnerは開発用で、未信頼コードを隔離する仕組みを持�
 
 ### 結果の公開範囲
 
-`GET /api/v1/submissions/{submission_id}`は、提出者本人または管理者が取得できます。`pending` / `running`では`case_results: []`、完了後は実行済みケースのID・status・時間・メモリを返します。`ce`のときは`compile_error`にコンパイラ出力を返します（それ以外は`null`）。未実行ケースは含めず、現在は`memory_kb`が`null`になります。
+`GET /api/v1/submissions/{submission_id}`は、public な問題への提出ならだれでも（未ログインを含む）、それ以外は提出者本人と管理者だけが取得できます。見えない提出は存在しない提出と同じ404です（[問題提出フロー](docs/specs/problem-submission.md)）。`pending` / `running`では`case_results: []`、完了後は実行済みケースのID・status・時間・メモリを返します。`ce`のときは`compile_error`にコンパイラ出力を返します（それ以外は`null`）。未実行ケースは含めず、現在は`memory_kb`が`null`になります。
 
 DBにはstdout/stderrも保存しますが、隠しテストを保護するため、詳細APIでは入力・期待出力・stdout・stderrを管理者にも返しません。
 
 ## ローカルで動かす
 
-必要なものはDocker Compose、Go（`backend/go.mod`に従う）、Rust stable（edition 2024対応）、Python 3、golang-migrateの`migrate`コマンドです。フロントエンドを動かす場合は加えて **Node.js 20.9.0 以上** と **npm 10 以上** が必要です（Next.js 16 の最小要件。`frontend/package.json` の `engines` と [frontend/README.md](frontend/README.md) を参照）。Linuxでジャッジを動かす場合はisolateも用意します。
+必要なものはDocker Compose、Go（`backend/go.mod`に従う）、Rust stable（edition 2024対応）、Python 3、golang-migrateの`migrate`コマンドです。フロントエンドを動かす場合は加えて **Node.js 20.9.0 以上** と **npm 10 以上** が必要です（Next.js 16 の最小要件。`frontend/package.json` の `engines` と [frontend/README.md](frontend/README.md) を参照）。Linuxでジャッジを動かす場合はisolateも用意します。Rust・C++の提出を判定する準備や統合テストなどの詳細は[ローカル開発環境](docs/development/local-development.md)にあります。
 
 ### APIと外部依存の起動
 
@@ -242,7 +245,7 @@ AUTH_SUCCESS_REDIRECT_URL=http://localhost:3000/
 API_SERVER_ORIGIN=http://localhost:8080
 ```
 
-この段階の `frontend/` は root layout・プレースホルダーページ・スタイル基盤・scripts・rewrite だけを含む環境構築であり、ライブラリ共有の画面は後続の PR で実装します。フロントの lint / 型チェック / ビルドは `make frontend-check` で確認できます。
+ページ構成や認証の扱いは [frontend/README.md](frontend/README.md) を参照してください。フロントの lint / 型チェック / ビルドは `make frontend-check` で確認できます。
 
 ### 提出して確認する
 
@@ -301,7 +304,7 @@ cargo test --manifest-path judge/worker/Cargo.toml
 make frontend-check
 ```
 
-提出詳細のPostgreSQL統合テストは`SUBMISSION_DETAILS_TEST_DATABASE_URL`を指定した場合に実行されます。CIでは専用のPostgreSQLサービスを用意して実行します。その他の統合テストの有効化条件は各テストファイルを参照してください。
+PostgreSQLやLocalStackを使う統合テストは、環境変数を指定した場合だけ実行されます。対象と環境変数は[ローカル開発環境](docs/development/local-development.md#統合テスト)を参照してください。
 
 | 読みたい内容 | 主なファイル |
 | --- | --- |
@@ -315,4 +318,4 @@ make frontend-check
 | HTTP APIの仕様 | [OpenAPI](backend/docs/openapi.yaml) |
 | フロントの API rewrite とサーバー側 proxy 先 | [next.config.ts](frontend/next.config.ts) |
 
-関連資料は[ローカル開発](docs/local-development.md)、[Rust Judge設計方針](docs/rust-judge-design.md)、[judge-core要件](docs/judge-core-requirements.md)、[ライブラリ共有仕様](docs/library-sharing.md)、[AWS開発環境](infra/aws/dev/README.md)、[Terraform CI/CD](docs/terraform-cicd.md)を参照してください。設計資料には初期構想も含まれるため、現在の動作はこのREADMEと実装を基準に確認してください。
+ほかの文書は[ドキュメントの目次](docs/README.md)から探せます。

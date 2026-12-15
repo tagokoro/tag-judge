@@ -1,10 +1,7 @@
 # ライブラリ共有 仕様
 
 競技プログラミング用ライブラリを Library / Library Version として公開し、カテゴリで分けて見せる機能の現行仕様です。
-HTTP API の詳細は [OpenAPI](../backend/docs/openapi.yaml) を正とします。ハンドルとプロフィールは [ユーザープロフィール 仕様](user-profile.md) を参照してください。
-
-初期構想（Test Suite と Judge Run で Library Version を検証する案）は
-[docs/archive/library-sharing-judge-requirements.md](archive/library-sharing-judge-requirements.md) に残していますが、現在の要件ではありません。
+HTTP API の詳細は [OpenAPI](../../backend/docs/openapi.yaml) を正とします。ハンドルとプロフィールは [ユーザープロフィール 仕様](user-profile.md) を参照してください。
 
 ## 目的
 
@@ -59,7 +56,7 @@ Library は分野ごとのカテゴリ（例：「グラフ」「データ構造
 ## Library
 
 - **最後の更新日時：** `libraries.updated_at` は、Library の更新（名前・説明・公開範囲・カテゴリの変更）と **Version の作成** で更新する。Version の作成では、Version の INSERT と同じトランザクションで更新する。提出 URL の設定・削除では更新しない（コードは変わらないため）。
-- 一覧は、最後に更新された順（`updated_at DESC, id ASC`）に並べる。ただし全体の公開一覧 `GET /libraries` だけは、今までどおり作成日時の新しい順にする。
+- 一覧は、最後に更新された順（`updated_at DESC, id ASC`）に並べる。ただし全体の公開一覧 `GET /libraries` だけは、作成日時の新しい順にする。
 
 ## Library Version
 
@@ -72,7 +69,7 @@ Library は分野ごとのカテゴリ（例：「グラフ」「データ構造
 - `library_versions` の `submission_url`（NULL 可）と `submission_url_updated_at`（URL と同時に設定・削除）に保存する。別テーブルは作らない。
 - 絶対 HTTP(S) URL でホストがあり、制御文字・空白を含まず、2048 バイト以内。前後の空白を除去し、スキームを小文字にして保存する。違反は 400 `INVALID_SUBMISSION_URL`。
 - URL は取得・解析・判定しない。提出者・判定結果・使用した Library Version の真正性は保証しない。画面では「関連する提出」と表示し、AC などの検証済みバッジは出さない。
-- 設定しても Submission / Outbox / S3 オブジェクト / Judge 実行は作られない。既存の Submission API と Judge は変更しない。
+- 設定しても Submission / Outbox / S3 オブジェクト / Judge 実行は作られない。
 
 ## 画面と URL
 
@@ -90,7 +87,6 @@ Library は分野ごとのカテゴリ（例：「グラフ」「データ構造
 - カテゴリを一覧・作成・削除する管理画面は置かない。
 - URL のハンドルと、カテゴリ・Library の実際の所有者が違うときは 404 にする（ハンドルは変わらないので、正しい URL は 1 つだけ）。
 - Library の URL にはカテゴリを入れない。Library を別のカテゴリに移しても URL は変わらない。
-- 旧 URL の `/n/...` は削除する（未リリースなのでリダイレクトは用意しない）。
 - ハンドルがなければ、Library の作成ページは `/signup` への案内を出す。
 - パンくずリストは `@handle` → カテゴリの名前 → Library の名前の順。
 
@@ -111,45 +107,12 @@ Library は分野ごとのカテゴリ（例：「グラフ」「データ構造
 | GET | `/libraries/{library_id}/versions/{version_number}` | 不要 |
 | PUT / DELETE | `/libraries/{library_id}/versions/{version_number}/submission-url` | 必須（所有者のみ） |
 
-- カテゴリを作る・削除する API は無い。旧 Namespace の API（`/namespaces/...`、`/me/namespace`）は削除する。
+- カテゴリを作る・削除する API は無い。
 - カテゴリ名が不正なとき、Library の作成・更新では 400 `INVALID_CATEGORY`、カテゴリ自体の名前の変更では 400 `INVALID_NAME`。
 - `PUT` は `{ "submission_url": "https://..." }` で設定・置き換えし、Version を 200 で返す。`DELETE` は 204 を返し、未設定でも成功する。
 - Version の取得・一覧は `submission_url` と `submission_url_updated_at` を含む（未設定なら `null`）。一覧には `source_code` を含めない。
 - 一覧（カテゴリ / Library / Version）は `limit`（1〜100、既定 20）と `offset`（0 以上）でページングする。カテゴリは作成日時の古い順、Library は「Library」の節の順、Version は番号の大きい順。
 - カテゴリのレスポンスは `id`・`owner`（ハンドル）・`name`・`description`。Library のレスポンスは `id`・`owner`・`category`（`id` と `name`）・`name`・`description`・`visibility`。内部の UUID や `owner_user_id` は返さない。
-
-## マイグレーション
-
-2 つに分ける（未リリースなので既存データは残さない）。
-
-- `000010_create_user_profiles`：`user_profiles` を作る（[ユーザープロフィール 仕様](user-profile.md#データモデル)）。down はこのテーブルを消す。
-- `000011_create_categories`：
-  1. `library_versions`、`libraries`、`namespaces` を `TRUNCATE` する。
-  2. `namespaces` を削除し、`categories` を作る。
-     - `public_id`：20 桁の 16 進数。`encode(gen_random_bytes(10), 'hex')` を既定値にし、UNIQUE と形式の CHECK を付ける。
-     - `owner_user_id`：`user_profiles (user_id)` を参照する。
-     - `name`：前後の空白を除いて 1〜64 文字。`(owner_user_id, lower(name))` の UNIQUE インデックス。
-     - `description`：500 文字以内。
-  3. `libraries` から `slug` とそれに付いた制約を外し、`public_id` を足す（`categories` と同じ作り）。`namespace_id` を `category_id` に改名して `categories (id)` を参照させる。インデックスは `updated_at DESC` の並びに合わせて作り直す。
-  4. 内部の主キー（UUID）と、それを参照する外部キーはそのまま使う。API には `public_id` だけを `id` として出す。
-  - down は 000009 の状態（1 ユーザー 1 Namespace）に戻す。戻せないデータがあるので、down でも Library 関連のデータを `TRUNCATE` する。
-
-## 受け入れ確認
-
-- Library を作るときに新しいカテゴリ名を書くとカテゴリが作られ、既存の名前（大文字・小文字の違いは無視）を書くとそのカテゴリに入る。別々のユーザーが同じ名前のカテゴリを持てる。
-- 新しいカテゴリが 21 個目になる作成・移動は 409 になる。既存のカテゴリへの作成・移動は上限でもできる。
-- ハンドルのないユーザーの作成は 409 になり、カテゴリも残らない。
-- Library を移して元のカテゴリが空になると、そのカテゴリは削除される。他に Library が残るカテゴリは残る。
-- カテゴリと Library の名前を変えても URL（ID）は変わらない。Library を別のカテゴリに移しても URL は変わらない。
-- private な Library しかないカテゴリは、所有者以外には 404 になり、一覧にも出ない。
-- URL のハンドルと所有者が違うカテゴリ・Library のページは 404 になる。
-- Version を作ると Library の `updated_at` が更新され、提出 URL の設定では更新されない。
-- 所有者が Version 作成後に提出 URL を設定・変更・削除でき、Version の取得・一覧で読める。
-- 所有者以外は public Library でも提出 URL を変更できない。private Library の URL は非所有者から読めず、公開範囲の切り替えに追従する。
-- 設定時に Submission / Outbox / S3 オブジェクトが作られず、Version のソースは変わらない。
-- 不正 URL は 400、未ログインでの設定は 401 になる。
-- カテゴリ・Library・Problem・最近の提出・プロフィールの API のレスポンスに、ユーザーの UUID もカテゴリ・Library の内部 UUID も含まれない（自分の提出と Group の API は対象外）。
-- 既存の Judge / Submission のテストが引き続き通る。
 
 ## 対象外
 

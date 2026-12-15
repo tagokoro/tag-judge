@@ -1,7 +1,7 @@
 # ユーザープロフィール 仕様
 
 ユーザーのハンドル・外部リンクと、プロフィールページ（Overview / Libraries / Problems）の仕様です。
-カテゴリと Library の仕様は [ライブラリ共有 仕様](library-sharing.md)、HTTP API の詳細は [OpenAPI](../backend/docs/openapi.yaml) を正とします。
+カテゴリと Library の仕様は [ライブラリ共有 仕様](library-sharing.md)、HTTP API の詳細は [OpenAPI](../../backend/docs/openapi.yaml) を正とします。
 
 ## 目的
 
@@ -18,7 +18,7 @@
 | プロフィール | ハンドルと外部リンク。だれでも閲覧できる |
 
 - Google アカウントの名前（`users.name`）とメールアドレスは、どの API・画面にも出さない。
-- カテゴリ・Library・Problem・最近の提出・プロフィールの API は、ユーザーを UUID ではなくハンドルで表す。`GET /me` の `user_id`（自分自身の ID）はそのまま残す。自分の提出の API（`user_id`）と Group の API（`created_by` など）は今回は変えない。
+- カテゴリ・Library・Problem・提出の詳細・最近の提出・プロフィールの API は、ユーザーを UUID ではなくハンドルで表す。`GET /me` の `user_id`（自分自身の ID）、自分の提出の一覧（`user_id`）、Group の API（`created_by` など）は UUID のまま。
 
 ## データモデル
 
@@ -37,14 +37,13 @@ CREATE TABLE user_profiles (
 
 - 公開 API の SQL は `user_profiles` を読み、`users` は読まない。メールアドレスが漏れる経路を作らないためである。
 - `categories.owner_user_id` は `user_profiles (user_id)` を参照する。ハンドルのないユーザーはカテゴリも Library も持てない。
-- マイグレーション `000010` で `user_profiles` を作る。`000011` で Library 関連の既存データを消してから、`namespaces` を `categories` に作り直す。未リリースなので、既存データとの互換性や旧 URL（`/n/...`）のリダイレクトは用意しない。詳しくは [ライブラリ共有 仕様](library-sharing.md#マイグレーション) を参照。
 - 開発用の seed（`backend/db/seeds/development.sql`）では、seed ユーザーにハンドル `seed-author` と `seed-admin` を付ける。
 
 ## 登録（ハンドルの作成）
 
 ハンドルは、登録専用のページ `/signup` で本人が入力して決める。
 
-1. Google ログインの callback で、ユーザーにハンドルがなければ、`AUTH_SUCCESS_REDIRECT_URL` と同じオリジンの `/signup` に転送する（設定を増やさないため）。ハンドルがあれば、これまでどおり `AUTH_SUCCESS_REDIRECT_URL` に転送する。
+1. Google ログインの callback で、ユーザーにハンドルがなければ、`AUTH_SUCCESS_REDIRECT_URL` と同じオリジンの `/signup` に転送する（設定を増やさないため）。ハンドルがあれば `AUTH_SUCCESS_REDIRECT_URL` に転送する。
 2. `/signup` には、ハンドルの入力欄と「登録」ボタンだけを置く。入力欄は空にしておき、候補は入れない（メールアドレスや Google の名前も使わない）。欄の下に規則（2〜16 文字の英小文字・数字・ハイフン）と「ハンドルは公開され、あとから変更できません」を書く。
 3. 「登録」で `POST /me/profile` を呼び、成功したら `/users/{handle}` に移る。他のユーザーが使っているハンドルなら、409 `HANDLE_TAKEN` を受けて「このハンドルは使われています」と出す。
 4. すでにハンドルがある人が `/signup` を開いたら `/users/{handle}` に、ログインしていない人には Google ログインへの案内を出す。
@@ -64,7 +63,7 @@ CREATE TABLE user_profiles (
 | `/settings/profile` | プロフィール画像の変更、外部リンクの編集。ハンドルがなければ `/signup` へ転送 | クライアント（ログイン必須） |
 | `/me` | ハンドルがあれば `/users/{handle}` へ、なければ `/signup` へ転送 | クライアント |
 
-- `/me/problems` と `/me/submissions` は今のまま残す。
+- `/me/problems`（自分の問題）と `/me/submissions`（自分の提出）もある。
 - 閲覧ページと編集ページは分ける。プロフィールページには、本人にだけ濃い青の「編集」（→ `/settings/profile`）を出す。
 - 存在しないハンドルは 404 にする。
 
@@ -129,7 +128,6 @@ Overview の一番上に、GitHub の Contributions のような過去 1 年の�
 
 - ハンドルは変更できないので、設定ページには出さない（プロフィールページとユーザーメニューで分かる）。プロフィール画像と外部リンクのカードを置く。
 - 外部リンクは、サービスごとに URL の前半（例：`https://atcoder.jp/users/`）を入力欄の前に出し、完成する URL が分かるようにする。プロフィール画像と同じく「更新」で保存し（変更したリンクだけを `PATCH /me/profile` で送る）、「取り消す」で元に戻す。
-- フォームを `<form>` にして Enter キーで送信できるようにするのは、全ページまとめて #53 で行う。
 
 ## 外部リンク
 
@@ -150,32 +148,27 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 
 ## アバター
 
-- 第 1 段階：ハンドルの先頭 1 文字を大文字にして、水色の丸の中に出す（ヘッダーの今の `.user-avatar` と同じ部品を使う）。読み上げではハンドルと重複するので `aria-hidden` にする。
-- 第 2 段階：TagJudge に画像をアップロードできるようにする。
-  - 受け付ける画像は PNG / JPEG / WebP で、1 MB まで、縦横 4096 ピクセルまで。形式は `Content-Type` ではなく中身で判定する。
-  - サーバーで画像として読み込み直し、中央を正方形に切り取って 256×256 の PNG に変換して保存する。EXIF などのメタデータを消し、画像に見せかけた別のファイルも防ぐ。大きさは展開する前に確かめる。
-  - 保存のたびに新しいランダムな ID（32 桁の hex、`user_profiles.avatar_id`）を付け、今ある S3 / LocalStack のバケットの `avatars/{avatar_id}.png` に置く。AWS を使わないときは `SOURCE_CODE_ROOT` 以下の同じパスに置く。
-  - Go の API が `/api/v1/avatars/{avatar_id}` で配信する。`Content-Type: image/png`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'` を付ける。画像を変えると URL も変わるので、`Cache-Control: public, max-age=31536000, immutable` にする。
-  - 差し替えと削除では、プロフィールを更新してから古いオブジェクトを消す。消すのに失敗してもログだけ出す（残っても害はない）。
-  - `GET /me` と `GET /users/{handle}` が `avatar_url`（なければ `null`）を返す。アップロードしていないユーザーには、第 1 段階と同じく頭文字を出す。
-  - 設定ページ `/settings/profile` の「プロフィール画像」で変える。画像を選ぶか「画像を削除」を押すと、まずプレビューに出し、「更新」で保存する（「取り消す」で元に戻す）。
+- 画像をアップロードしていないユーザーは、ハンドルの先頭 1 文字を大文字にして水色の丸の中に出す。読み上げではハンドルと重複するので `aria-hidden` にする。
+- 受け付ける画像は PNG / JPEG / WebP で、1 MB まで、縦横 4096 ピクセルまで。形式は `Content-Type` ではなく中身で判定する。
+- サーバーで画像として読み込み直し、中央を正方形に切り取って 256×256 の PNG に変換して保存する。EXIF などのメタデータを消し、画像に見せかけた別のファイルも防ぐ。大きさは展開する前に確かめる。
+- 保存のたびに新しいランダムな ID（32 桁の hex、`user_profiles.avatar_id`）を付け、S3 / LocalStack のバケットの `avatars/{avatar_id}.png` に置く。AWS を使わないときは `SOURCE_CODE_ROOT` 以下の同じパスに置く。
+- Go の API が `/api/v1/avatars/{avatar_id}` で配信する。`Content-Type: image/png`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'` を付ける。画像を変えると URL も変わるので、`Cache-Control: public, max-age=31536000, immutable` にする。
+- 差し替えと削除では、プロフィールを更新してから古いオブジェクトを消す。消すのに失敗してもログだけ出す（残っても害はない）。
+- `GET /me` と `GET /users/{handle}` が `avatar_url`（なければ `null`）を返す。
+- 設定ページ `/settings/profile` の「プロフィール画像」で変える。画像を選ぶか「画像を削除」を押すと、まずプレビューに出し、「更新」で保存する（「取り消す」で元に戻す）。
 
 ## ユーザーメニュー
 
-ヘッダー右のボタンは、頭文字のアバターだけの丸いボタンにする（ハンドルがなければ「?」）。誰のアカウントかは、ボタンの読み上げ名とツールチップ（「アカウントメニュー（@handle）」）と、開いたメニューの先頭（`@handle` とロール）で分かるようにする。PC のメニューとスマホの `PhoneSheet` の項目は同じにする。
+ヘッダー右のボタンは、アバターだけの丸いボタンにする（ハンドルがなければ「?」）。誰のアカウントかは、ボタンの読み上げ名とツールチップ（「アカウントメニュー（@handle）」）と、開いたメニューの先頭（`@handle` とロール）で分かるようにする。PC のメニューとスマホの `PhoneSheet` の項目は同じにする。
 
 ```
-  プロフィール          → /users/{handle}   （ハンドルがなければ「ハンドルを登録」→ /signup）
-  プロフィールを編集    → /settings/profile
+  自分のページ   → /me（/users/{handle} か /signup へ転送）
+  自分の提出     → /me/submissions
+  自分の問題     → /me/problems
+  AI と接続      → /connect
   ───
-  自分の提出            → /me/submissions
-  自分の問題            → /me/problems
-  ───
-  ログアウト（赤字）
+  ログアウト（赤字。dev 認証中は出さない）
 ```
-
-- 「自分のライブラリ」はプロフィールの Libraries タブと同じ内容になるので、メニューから外す。
-- `role="menu"` と `role="menuitem"` は外す。開閉ボタンの `aria-expanded` と、普通のリンクの一覧にする（#55 のユーザーメニュー部分）。
 
 ## 権限
 
@@ -186,7 +179,7 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 | Problems の一覧と件数 | public / private / group | public のみ |
 | メールアドレス・Google の名前 | 出さない | 出さない |
 
-- 他人が private な Library・Problem を直接開いたときは、これまでどおり 404 を返す。
+- 他人が private な Library・Problem を直接開いたときは 404 を返す。
 
 ## API（`/api/v1` 以下）
 
@@ -207,22 +200,11 @@ URL ではなく各サービスのユーザー名を保存し、URL はサーバ
 - Problem の `created_by` と最近の提出の `submitter` はハンドルで返す（ハンドルのないユーザーなら `null`）。
 - ページングは既存と同じ `limit`（1〜100、既定 20）と `offset`（0 以上）。
 
-## 実装の順序
+## 未実装
 
-| PR | 内容 |
-| --- | --- |
-| PR 1 | `user_profiles` とハンドル、登録ページ `/signup`、カテゴリ（Library の作成・移動で自動で作り、空になれば消す）、カテゴリと Library のランダムな ID と自由な名前、`/users/{handle}/...` の URL と、ID で引く API への移行、`created_by` / `owner` / `submitter` のハンドル化。`/users/{handle}` は仮に「プロフィール + Categories のカード」とし、`GET /users/{handle}` はハンドルだけを返す |
-| PR 2a | プロフィールページ（Overview / Libraries / Problems のタブ）、`GET /users/{handle}/libraries`・`/problems`、`GET /users/{handle}` の件数。OpenAPI にはこの PR で足す |
-| PR 2b | 外部リンク（AtCoder / X / GitHub。`PATCH /me/profile`、設定ページの入力欄、プロフィールの `external_links`） |
-| PR 3 | ユーザーメニュー（新しい項目、#55 のユーザーメニュー部分） |
-| 以降 | アバターのアップロード |
-
-- フロントを書く前に `frontend/node_modules/next/dist/docs/` で、`searchParams` と、Server Component からの `redirect` / `notFound` の Next.js 16 での扱いを確認する。
-
-## 実装前に確認すること
-
-- （確認済み）テストケースを更新すると `SetCurrentTestCasesKey` が `problems.updated_at` も更新するので、Problems の「最後に更新された順」に含まれる。
+- ユーザーメニュー：「プロフィール」（→ `/users/{handle}`。ハンドルがなければ「ハンドルを登録」→ `/signup`）と「プロフィールを編集」（→ `/settings/profile`）を先頭に置く。`role="menu"` と `role="menuitem"` を外し、開閉ボタンの `aria-expanded` と普通のリンクの一覧にする（#55）。
+- フォームを `<form>` にして Enter キーで送信できるようにする（全ページまとめて #53 で行う）。
 
 ## 対象外
 
-ハンドルの変更（とそのリダイレクト）、Library の削除、フォロー、アクティビティの表示、プロフィールの自己紹介文、プロフィール画像の切り取り位置の指定、JPEG の EXIF にある回転（Orientation）の反映（スマホの写真が横向きになることがある）。
+ハンドルの変更（とそのリダイレクト）、Library の削除、フォロー、プロフィールの自己紹介文、プロフィール画像の切り取り位置の指定、JPEG の EXIF にある回転（Orientation）の反映（スマホの写真が横向きになることがある）。
