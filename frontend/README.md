@@ -1,17 +1,17 @@
-# Tag Judge フロントエンド（Library Sharing）
+# Tag Judge フロントエンド
 
-Next.js（App Router）+ TypeScript で実装したライブラリ共有 MVP の画面です。
+Next.js（App Router）+ TypeScript で実装した Tag Judge の画面です。
 `/api/:path*` rewrite（`next.config.ts`）経由で Go API を呼びます。
 単一 HTML や Go による静的配信は使わず、Go API（`:8080`）と Next.js（`:3000`）は別プロセスです。
 
-API 契約は `backend/docs/openapi.yaml`、要件は
-`docs/library-sharing.md`・`docs/user-profile.md`・`docs/problem-submission.md` に従います。
+API 契約は [OpenAPI](../backend/docs/openapi.yaml)、画面の振る舞いは
+[問題提出フロー](../docs/specs/problem-submission.md)・[ライブラリ共有](../docs/specs/library-sharing.md)・[ユーザープロフィール](../docs/specs/user-profile.md) の仕様に従います。
 
 ## ページ構成
 
 すべてのページの上部に共通ヘッダーがあります。左にライブラリ一覧・問題一覧・提出一覧へのリンク、右にログイン
-ボタン（ログイン中はユーザー名）を置きます。ユーザー名をクリックすると、自分のページ・
-自分の提出・自分の問題とログアウトのメニューが開きます。dev 認証のメニューは `next dev` のときだけ表示されます。
+ボタン（ログイン中はアバターの丸いボタン）を置きます。アバターをクリックすると、自分のページ・
+自分の提出・自分の問題・AI と接続とログアウトのメニューが開きます。dev 認証のメニューは `next dev` のときだけ表示されます。
 
 | パス | 内容 | 主な API（すべて同一オリジンの `/api/v1/*`） |
 | --- | --- | --- |
@@ -24,8 +24,9 @@ API 契約は `backend/docs/openapi.yaml`、要件は
 | `/me/submissions` | 自分の提出 | `GET /submissions` |
 | `/me/problems` | 自分が作った問題（非公開を含む） | `GET /me/problems` |
 | `/signup` | ユーザー登録（ハンドルを入力。ログイン直後にハンドルが無ければここへ移動） | `GET /me`、`POST /me/profile` |
-| `/settings/profile` | ハンドルの表示（ハンドルが無ければ `/signup` へ移動） | `GET /me` |
-| `/users/[handle]` | ユーザーのページ（プロフィールとカテゴリの一覧） | `GET /users/{h}`、`GET /users/{h}/categories` |
+| `/settings/profile` | プロフィール画像と外部リンクの編集（ハンドルが無ければ `/signup` へ移動） | `GET /users/{h}`、`PUT` / `DELETE /me/avatar`、`PATCH /me/profile` |
+| `/users/[handle]` | プロフィールページ（Overview・Libraries・Problems のタブ。Overview に活動のヒートマップ） | `GET /users/{h}`、`GET /users/{h}/activity`・`/libraries`・`/problems`・`/categories` |
+| `/connect` | Claude などの MCP クライアントから Tag Judge に接続する手順 | — |
 | `/users/[handle]/categories/[id]` | カテゴリの説明と Library 一覧（閲覧のみ） | `GET /categories/{id}`、`GET .../libraries` |
 | `/users/[handle]/categories/[id]/edit` | カテゴリの名前・説明の編集 | `PATCH /categories/{id}` |
 | `/users/[handle]/libraries/[id]` | Library の説明と、最新のコード・提出 URL（閲覧のみ） | `GET /libraries/{id}`、`GET .../versions`、`GET .../versions/{n}` |
@@ -74,7 +75,7 @@ API 契約は `backend/docs/openapi.yaml`、要件は
   - Library の説明は Markdown と TeX の数式（`$...$` / `$$...$$`）として描画します
     （react-markdown + remark-gfm + remark-math + rehype-katex）。説明に書かれた生の HTML は描画されず、
     リンクの URL は react-markdown の安全な URL フィルタを通ります。
-  - コードは CodeMirror（Python のシンタックスハイライト）でテキストとして表示・編集します。
+  - コードは CodeMirror（Python・Rust・C++ のシンタックスハイライト）でテキストとして表示・編集します。
   - 提出 URL は http / https の形式を確認できたものだけリンクにします。クリックすると新しいタブで開き、
     `rel="noopener noreferrer nofollow"` を付けます。自動取得・自動遷移はしません。
 
@@ -149,6 +150,10 @@ Go API は別ターミナルで `make run-api`（`:8080`）。ブラウザは `:
   Library 作成ページのパス、問題・提出のパスと URL の ID の解析。
 - `lib/judging.test.mjs` — 判定中かどうか、ポーリングの間隔と打ち切り、提出が断られたときの文言（存在しない問題には
   専用の文言を出さないこと）、下書きのキー。
+- `lib/languages.test.mjs` — 提出できる言語とその表示名。
+- `lib/activity.test.mjs` — 活動のヒートマップのマスの並び（日曜始まりの 53 週）、色の段階、月のラベル、マスの内訳の文言。
+- `lib/profileLinks.test.mjs` — 外部リンクのサービスの順序、変更したリンクだけを送ること、エラーコードとサービスの対応。
+- `lib/format.test.mjs` — 日時の表示。
 
 ## 手動 E2E の目安
 
@@ -164,11 +169,10 @@ seed ユーザーにはハンドル `seed-author` / `seed-admin` があります
 ログアウト状態でも public な提出のソースが読めること → private の問題 2 は作成者だけが開けて、そこへの提出は
 他のユーザーとログアウト状態では見つからないことを確認します。
 
-## 制限（設計どおりの MVP 範囲）
+## 制限
 
 - Library のコードは Python ソース 1 本（複数ファイル・複数言語は対象外）。
 - fork / draft / publish / yank / ライセンス / API Token / Change Request / 検索は実装しません。
 - 提出 URL は検証・判定されず、Submission / Outbox / S3 / Judge は作られません。
-  既存の Submission API / Judge は変更していません。
+- コード実行（CodeRun）の画面はまだありません。
 - ブラウザ自動テスト（E2E）は含みません。UI の操作確認は上記の手動手順で行います。
-- データ取得はすべてブラウザ側（クライアントコンポーネント）で行い、サーバー側でのデータ取得は使っていません。
