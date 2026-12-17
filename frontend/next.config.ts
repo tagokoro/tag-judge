@@ -6,6 +6,14 @@ const nextConfig: NextConfig = {
   // the build carries only the files the server needs. API_SERVER_ORIGIN must
   // be set at build time too: the rewrites below are baked into the output.
   output: "standalone",
+  experimental: {
+    // Next 16.4 keeps Turbopack's dev cache in .next/dev/cache across
+    // restarts. Restarting `next dev` with other settings (a different
+    // API_SERVER_ORIGIN, say) can leave it stale: every HMR connection then
+    // gets "HMR hash mismatch" and open tabs reload each other forever
+    // (vercel/next.js#100267). Dev restarts compile from scratch instead.
+    turbopackFileSystemCacheForDev: false,
+  },
   async redirects() {
     return [
       {
